@@ -1,0 +1,6 @@
+﻿config.json
+library.json
+__pycache__/
+*.bat
+*.vbs
+*.py
