@@ -1,0 +1,1636 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <title>Readidian — PDF Reader & Obsidian Note Exporter</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #161922;
+      --panel-2: #1e222f;
+      --border: #2b3040;
+      --text: #e4e7ef;
+      --muted: #8b93a7;
+      --accent: #7c5cff;
+      --accent-hover: #6a48f5;
+      --success: #2ea043;
+      --warn: #d29922;
+      --danger: #f85149;
+      --bottom-nav-h: 56px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      height: 52px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+    .brand span.badge {
+      background: rgba(124, 92, 255, 0.2);
+      color: #b4a2ff;
+      border: 1px solid rgba(124, 92, 255, 0.4);
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    button, .btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 11px;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 0.15s, border-color 0.15s;
+      user-select: none;
+    }
+    button:hover, .btn:hover { background: #262b3b; border-color: #3d445b; }
+    button.primary, .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover, .btn.primary:hover { background: var(--accent-hover); }
+    button.success {
+      background: rgba(46, 160, 67, 0.18);
+      border-color: rgba(46, 160, 67, 0.5);
+      color: #56d364;
+      font-weight: 600;
+    }
+    button.success:hover { background: rgba(46, 160, 67, 0.28); }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .page-nav input {
+      width: 54px;
+      text-align: center;
+      padding: 4px;
+    }
+    main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* PDF Viewer */
+    #viewer-pane {
+      flex: 1;
+      background: #0a0c10;
+      overflow-y: auto;
+      overflow-x: auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px 16px;
+      position: relative;
+      -webkit-overflow-scrolling: touch;
+    }
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 40px 24px;
+      text-align: center;
+      max-width: 480px;
+      width: 100%;
+      margin: auto;
+      background: var(--panel);
+    }
+    #drop-zone.dragover { border-color: var(--accent); background: #1c1930; }
+
+    #pages-container {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+    }
+    .pdf-page-slot {
+      position: relative;
+      background: #ffffff;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .pdf-page-slot canvas {
+      display: block;
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Selectable PDF Text Layer */
+    .pdf-page-slot .textLayer {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      overflow: hidden;
+      opacity: 0.28;
+      line-height: 1;
+      text-size-adjust: none;
+      forced-color-adjust: none;
+      transform-origin: 0 0;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .pdf-page-slot .textLayer span,
+    .pdf-page-slot .textLayer br {
+      color: transparent;
+      position: absolute;
+      white-space: pre;
+      cursor: text;
+      transform-origin: 0% 0%;
+    }
+    .pdf-page-slot .textLayer ::selection {
+      background: rgba(124, 92, 255, 0.45);
+      color: transparent;
+    }
+
+    .page-num-overlay {
+      position: absolute;
+      bottom: 8px;
+      right: 10px;
+      z-index: 3;
+      background: rgba(15, 17, 23, 0.72);
+      color: #d0d5e2;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    /* Floating Quote Action Bar */
+    #quote-float-bar {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      background: #1e222f;
+      border: 1px solid var(--accent);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
+      border-radius: 999px;
+      padding: 6px 12px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      max-width: 92vw;
+    }
+    #quote-float-bar.visible {
+      display: flex;
+    }
+    #quote-preview-snippet {
+      font-size: 12px;
+      color: var(--muted);
+      max-width: 220px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Right Note Pane */
+    #note-pane {
+      width: 440px;
+      max-width: 48vw;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel-2);
+    }
+    .tab {
+      flex: 1;
+      padding: 10px 6px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .tab.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+      background: var(--panel);
+    }
+    .tab-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .tab-content.active { display: flex; }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--panel-2);
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .meta-grid .full { grid-column: 1 / -1; }
+    .field-label {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 3px;
+    }
+    .meta-grid input { width: 100%; font-size: 12px; padding: 6px 8px; }
+
+    .note-composer {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: var(--panel-2);
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .composer-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    textarea#note-input {
+      width: 100%;
+      min-height: 92px;
+      resize: vertical;
+      line-height: 1.55;
+    }
+    .note-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .note-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+    .note-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      font-size: 11.5px;
+    }
+    .page-badge {
+      background: rgba(124, 92, 255, 0.2);
+      color: #c2b3ff;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .page-badge:hover { background: rgba(124, 92, 255, 0.35); }
+    .type-tag {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #282d3d;
+      color: var(--muted);
+      margin-left: 5px;
+    }
+    .note-body { white-space: pre-wrap; word-break: break-word; }
+
+    /* Box & Status */
+    .sync-box {
+      background: #191d2b;
+      border: 1px solid #353b54;
+      border-radius: 8px;
+      padding: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sync-box h4 {
+      margin: 0;
+      font-size: 13px;
+      color: #d6dcff;
+    }
+    .path-row {
+      display: flex;
+      gap: 6px;
+    }
+    .path-row input {
+      flex: 1;
+      font-size: 12px;
+    }
+    .status-msg {
+      font-size: 12px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      display: none;
+    }
+    .status-msg.ok { display: block; background: rgba(46, 160, 67, 0.15); color: #56d364; border: 1px solid rgba(46, 160, 67, 0.4); }
+    .status-msg.err { display: block; background: rgba(248, 81, 73, 0.15); color: #ff7b72; border: 1px solid rgba(248, 81, 73, 0.4); }
+
+    .lib-item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .lib-title { font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+    .lib-sub { font-size: 11.5px; color: var(--muted); }
+
+    /* Mobile Bottom Navigation */
+    #mobile-bottom-nav {
+      display: none;
+      height: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom));
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .mobile-nav-btn {
+      flex: 1;
+      background: transparent;
+      border: none;
+      border-radius: 0;
+      color: var(--muted);
+      flex-direction: column;
+      gap: 2px;
+      font-size: 11px;
+      padding: 6px 2px;
+      position: relative;
+    }
+    .mobile-nav-btn:hover { background: transparent; }
+    .mobile-nav-btn.active {
+      color: #b4a2ff;
+      font-weight: 700;
+    }
+    .mobile-nav-icon {
+      font-size: 16px;
+      line-height: 1.1;
+    }
+    .mobile-note-badge {
+      position: absolute;
+      top: 4px;
+      right: calc(50% - 20px);
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      padding: 0 5px;
+      border-radius: 10px;
+      line-height: 15px;
+    }
+
+    @media (max-width: 820px) {
+      header {
+        height: 48px;
+        padding: 0 8px;
+        gap: 4px;
+      }
+      .brand-title-text,
+      .brand span.badge,
+      .desktop-only-label {
+        display: none;
+      }
+      button, .btn {
+        padding: 7px 10px;
+        font-size: 13px;
+        min-height: 36px;
+      }
+      input, select, textarea, .meta-grid input, .path-row input {
+        font-size: 16px !important;
+      }
+      .page-nav input {
+        width: 48px;
+        padding: 4px 2px;
+      }
+      #zoom-level {
+        display: none;
+      }
+      main {
+        flex-direction: column;
+      }
+      #viewer-pane {
+        width: 100%;
+        height: 100%;
+        padding: 12px 8px;
+      }
+      #viewer-pane.mobile-hidden {
+        display: none;
+      }
+      #note-pane {
+        width: 100%;
+        max-width: 100%;
+        height: 100%;
+        border-left: none;
+        display: none;
+      }
+      #note-pane.mobile-visible {
+        display: flex;
+      }
+      #note-pane .tabs {
+        display: none;
+      }
+      .meta-grid {
+        grid-template-columns: 1fr;
+      }
+      .path-row {
+        flex-direction: column;
+      }
+      #mobile-bottom-nav {
+        display: flex;
+      }
+      #quote-float-bar {
+        bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom) + 12px);
+      }
+      #quote-preview-snippet {
+        max-width: 130px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="brand-title-text">Readidian</span>
+      <span class="badge" id="server-badge">Checking...</span>
+    </div>
+
+    <div class="toolbar-group">
+      <label class="btn" for="file-input">📂 <span class="desktop-only-label">PDFを開く</span></label>
+      <input type="file" id="file-input" accept="application/pdf" style="display:none" />
+    </div>
+
+    <div class="toolbar-group page-nav">
+      <button id="prev-page" title="前のページへ移動">▲</button>
+      <input type="number" id="page-num" value="1" min="1" />
+      <span style="font-size:12px; color:var(--muted); white-space:nowrap;">/ <span id="page-count">0</span></span>
+      <button id="next-page" title="次のページへ移動">▼</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button id="sync-now-btn" title="OneDrive / GitHub と即時同期">🔄</button>
+      <button id="zoom-out" title="縮小">－</button>
+      <span id="zoom-level" style="font-size:12px; min-width:42px; text-align:center;">120%</span>
+      <button id="zoom-in" title="拡大">＋</button>
+      <button id="fit-width-btn" title="画面幅に合わせる">↔</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="viewer-pane">
+      <div id="drop-zone">
+        <div style="font-size:32px; margin-bottom:10px;">📄</div>
+        <div style="font-weight:600; margin-bottom:6px;">PDFファイルを選択</div>
+        <div style="font-size:12.5px; color:var(--muted); margin-bottom:16px;">
+          PDF上の文章をドラッグ選択（スマホは長押し）すると、そのまま引用欄へ転送できます。
+        </div>
+        <label class="btn primary" for="file-input">ファイルを選択する</label>
+      </div>
+      <div id="pages-container"></div>
+    </div>
+
+    <!-- Floating Action Bar when text is selected in PDF -->
+    <div id="quote-float-bar">
+      <span id="quote-preview-snippet">選択テキスト</span>
+      <button class="primary" id="send-quote-btn" style="border-radius:999px; padding:6px 14px;">💬 引用欄に送る</button>
+    </div>
+
+    <aside id="note-pane">
+      <div class="tabs">
+        <div class="tab active" data-tab="notes">メモ・引用</div>
+        <div class="tab" data-tab="export">Obsidian保存</div>
+        <div class="tab" data-tab="sync">端末間同期</div>
+        <div class="tab" data-tab="library">履歴</div>
+      </div>
+
+      <!-- Tab 1: Notes -->
+      <div class="tab-content active" id="tab-notes">
+        <div class="meta-grid">
+          <div class="full">
+            <label class="field-label">文献タイトル（ファイル名にも使用）</label>
+            <input type="text" id="meta-title" placeholder="例: 総合商社の歴史" />
+          </div>
+          <div>
+            <label class="field-label">著者</label>
+            <input type="text" id="meta-author" placeholder="例: 大森一宏" />
+          </div>
+          <div>
+            <label class="field-label">出版年 / Citekey</label>
+            <input type="text" id="meta-citekey" placeholder="例: omori2020" />
+          </div>
+          <div class="full">
+            <label class="field-label">タグ（カンマ区切り）</label>
+            <input type="text" id="meta-tags" value="reading, literature" />
+          </div>
+        </div>
+
+        <div class="note-composer">
+          <div class="composer-row">
+            <select id="note-type">
+              <option value="メモ">📝 メモ</option>
+              <option value="引用">💬 引用</option>
+              <option value="要約">📌 要約</option>
+              <option value="論点・疑問">❓ 論点・疑問</option>
+            </select>
+            <span style="font-size:12px; color:var(--muted);">対象: <strong id="current-page-label">p.1</strong></span>
+            <button class="primary" id="add-note-btn" style="margin-left:auto;">追加</button>
+          </div>
+          <textarea id="note-input" placeholder="PDF上の文章を選択して転送するか、直接メモを入力..."></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span style="font-size:12px; color:var(--muted);">記録済みメモ (<span id="note-count">0</span>件)</span>
+          <button class="success" id="quick-save-btn">⚡ Obsidian保存</button>
+        </div>
+
+        <div class="note-list" id="note-list"></div>
+      </div>
+
+      <!-- Tab 2: Obsidian Export -->
+      <div class="tab-content" id="tab-export">
+        <div class="sync-box">
+          <h4>Obsidian 直接保存設定（PCローカル）</h4>
+          <label class="field-label">Obsidian 保存先フォルダ（フルパス）</label>
+          <div class="path-row">
+            <input type="text" id="obsidian-dir-input" placeholder="例: C:\Users\komada fuga\Dropbox\wallfacer_wiki\03-読書記録" />
+            <button id="save-dir-btn">設定保存</button>
+          </div>
+          <div id="save-status" class="status-msg"></div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="primary" id="direct-save-btn" style="flex:1;">💾 Obsidianに直接保存 (.md)</button>
+          <button id="download-md-btn">⬇ DL</button>
+          <button id="copy-md-btn">📋 コピー</button>
+        </div>
+
+        <div>
+          <label class="field-label">生成されるMarkdownプレビュー</label>
+          <textarea id="md-preview" style="width:100%; height:280px; font-family:monospace;" readonly></textarea>
+        </div>
+      </div>
+
+      <!-- Tab 3: Sync Settings -->
+      <div class="tab-content" id="tab-sync">
+        <div class="sync-box">
+          <h4>1. OneDrive 自動同期（PC間共有）</h4>
+          <div style="font-size:12px; color:var(--muted); line-height:1.5;">
+            ローカルサーバー接続時は <code>OneDrive\readidian\library.json</code> に自動保存・自動マージされます。別PCでも同じフォルダから起動するだけで進捗とメモが共有されます。
+          </div>
+          <div id="onedrive-sync-status" style="font-size:12px; color:#56d364;">待機中...</div>
+        </div>
+
+        <div class="sync-box">
+          <h4>2. GitHub 同期（PC ↔ スマホ共有）</h4>
+          <div style="font-size:12px; color:var(--muted); line-height:1.5;">
+            非公開GitHubリポジトリに <code>library.json</code> を保存し、外出先のスマホからも同じ続きから読めるようにします。
+          </div>
+          <div class="meta-grid" style="background:transparent; border:none; padding:0;">
+            <div>
+              <label class="field-label">GitHub ユーザー名</label>
+              <input type="text" id="gh-owner" value="aauua16" placeholder="aauua16" />
+            </div>
+            <div>
+              <label class="field-label">非公開リポジトリ名</label>
+              <input type="text" id="gh-repo" placeholder="例: readidian-sync" />
+            </div>
+            <div class="full">
+              <label class="field-label">保存ファイルパス</label>
+              <input type="text" id="gh-path" value="library.json" />
+            </div>
+            <div class="full">
+              <label class="field-label">Personal Access Token (Contents: Read & Write)</label>
+              <input type="password" id="gh-token" placeholder="github_pat_... または ghp_..." />
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:4px;">
+            <button id="save-gh-cfg-btn">設定を保存</button>
+            <button class="primary" id="gh-sync-btn" style="flex:1;">☁ GitHubと今すぐ同期</button>
+          </div>
+          <div id="gh-status" class="status-msg"></div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Library -->
+      <div class="tab-content" id="tab-library">
+        <div style="font-size:12px; color:var(--muted);">
+          同期された全端末の読書進捗とメモ一覧です。
+        </div>
+        <div id="library-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav id="mobile-bottom-nav" aria-label="モバイルメニュー">
+    <button class="mobile-nav-btn active" data-mobile-view="viewer">
+      <span class="mobile-nav-icon">📖</span>
+      <span>閲覧</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="notes">
+      <span class="mobile-nav-icon">📝</span>
+      <span>メモ</span>
+      <span class="mobile-note-badge" id="mobile-note-count" style="display:none;">0</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="export">
+      <span class="mobile-nav-icon">💾</span>
+      <span>保存</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="sync">
+      <span class="mobile-nav-icon">🔄</span>
+      <span>同期</span>
+    </button>
+    <button class="mobile-nav-btn" data-mobile-view="library">
+      <span class="mobile-nav-icon">📚</span>
+      <span>履歴</span>
+    </button>
+  </nav>
+
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    const STORAGE_KEY = "readidian_library_v1";
+    const GH_LOCAL_CFG_KEY = "readidian_gh_cfg_v1";
+
+    let pdfDoc = null;
+    let currentPage = 1;
+    let scale = 1.2;
+    let currentDocId = null;
+    let serverAvailable = false;
+
+    let pageSlots = [];
+    let renderObserver = null;
+    let renderTasks = new Map();
+    let renderedPages = new Set();
+    let basePageSize = { width: 595, height: 842 };
+    let isProgrammaticScroll = false;
+    let scrollSaveTimer = null;
+    let serverPushTimer = null;
+
+    let selectedQuoteText = "";
+    let selectedQuotePage = 1;
+
+    const state = {
+      docs: JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
+    };
+
+    function isMobileLayout() {
+      return window.innerWidth <= 820;
+    }
+
+    function mergeDocs(localDocs, incomingDocs) {
+      const merged = { ...(localDocs || {}) };
+      for (const [docId, inc] of Object.entries(incomingDocs || {})) {
+        if (!merged[docId]) {
+          merged[docId] = inc;
+          continue;
+        }
+        const cur = merged[docId];
+        const base = (inc.updatedAt || "") >= (cur.updatedAt || "") ? { ...inc } : { ...cur };
+        const noteMap = new Map();
+        (cur.notes || []).forEach(n => noteMap.set(String(n.id), n));
+        (inc.notes || []).forEach(n => noteMap.set(String(n.id), n));
+        base.notes = Array.from(noteMap.values()).sort((a, b) => (a.page - b.page) || (a.id - b.id));
+        merged[docId] = base;
+      }
+      return merged;
+    }
+
+    function persist(pushToRemote = true) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.docs));
+      renderLibrary();
+      updatePreview();
+
+      if (pushToRemote) {
+        clearTimeout(serverPushTimer);
+        serverPushTimer = setTimeout(() => {
+          syncWithLocalServer(true);
+        }, 600);
+      }
+    }
+
+    async function syncWithLocalServer(silent = false) {
+      if (!serverAvailable) return;
+      const statusEl = document.getElementById("onedrive-sync-status");
+      try {
+        const res = await fetch("/api/library", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ docs: state.docs })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.ok && data.docs) {
+            state.docs = mergeDocs(state.docs, data.docs);
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state.docs));
+            renderLibrary();
+            updatePreview();
+            if (currentDocId && state.docs[currentDocId]) {
+              renderNotes();
+            }
+            const nowStr = new Date().toLocaleTimeString();
+            statusEl.textContent = `✅ OneDrive (library.json) と同期済み (${nowStr})`;
+          }
+        }
+      } catch (e) {
+        if (!silent) statusEl.textContent = "⚠ ローカルサーバー同期エラー";
+      }
+    }
+
+    function utf8ToBase64(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      bytes.forEach(b => (bin += String.fromCharCode(b)));
+      return btoa(bin);
+    }
+
+    function base64ToUtf8(b64) {
+      const bin = atob(b64.replace(/\s/g, ""));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function getGhConfigFromUI() {
+      return {
+        gh_owner: document.getElementById("gh-owner").value.trim(),
+        gh_repo: document.getElementById("gh-repo").value.trim(),
+        gh_path: document.getElementById("gh-path").value.trim() || "library.json",
+        gh_token: document.getElementById("gh-token").value.trim()
+      };
+    }
+
+    function applyGhConfigToUI(cfg) {
+      if (!cfg) return;
+      if (cfg.gh_owner) document.getElementById("gh-owner").value = cfg.gh_owner;
+      if (cfg.gh_repo) document.getElementById("gh-repo").value = cfg.gh_repo;
+      if (cfg.gh_path) document.getElementById("gh-path").value = cfg.gh_path;
+      if (cfg.gh_token) document.getElementById("gh-token").value = cfg.gh_token;
+    }
+
+    function showGhStatus(msg, isOk) {
+      const el = document.getElementById("gh-status");
+      el.textContent = msg;
+      el.className = "status-msg " + (isOk ? "ok" : "err");
+    }
+
+    async function syncWithGitHub(silent = false) {
+      const cfg = getGhConfigFromUI();
+      if (!cfg.gh_owner || !cfg.gh_repo || !cfg.gh_token) {
+        if (!silent) showGhStatus("GitHubのユーザー名・リポジトリ名・トークンを入力してください。", false);
+        return;
+      }
+
+      if (!silent) showGhStatus("GitHubと同期中...", true);
+      const apiUrl = `https://api.github.com/repos/${encodeURIComponent(cfg.gh_owner)}/${encodeURIComponent(cfg.gh_repo)}/contents/${cfg.gh_path}`;
+      const headers = {
+        "Authorization": `Bearer ${cfg.gh_token}`,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      };
+
+      try {
+        let remoteSha = null;
+        const getRes = await fetch(apiUrl, { headers, cache: "no-store" });
+        if (getRes.ok) {
+          const fileJson = await getRes.json();
+          remoteSha = fileJson.sha;
+          if (fileJson.content) {
+            const parsed = JSON.parse(base64ToUtf8(fileJson.content));
+            state.docs = mergeDocs(state.docs, parsed);
+          }
+        } else if (getRes.status !== 404) {
+          const errText = await getRes.text();
+          throw new Error(`取得失敗 (${getRes.status}): ${errText}`);
+        }
+
+        if (serverAvailable) {
+          await syncWithLocalServer(true);
+        }
+
+        const contentStr = JSON.stringify(state.docs, null, 2);
+        const putBody = {
+          message: `Sync Readidian library (${new Date().toISOString()})`,
+          content: utf8ToBase64(contentStr)
+        };
+        if (remoteSha) putBody.sha = remoteSha;
+
+        const putRes = await fetch(apiUrl, {
+          method: "PUT",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify(putBody)
+        });
+
+        if (!putRes.ok) {
+          const errText = await putRes.text();
+          throw new Error(`保存失敗 (${putRes.status}): ${errText}`);
+        }
+
+        persist(true);
+        if (currentDocId && state.docs[currentDocId]) renderNotes();
+        const nowStr = new Date().toLocaleTimeString();
+        showGhStatus(`✅ GitHub同期完了 (${nowStr})`, true);
+      } catch (e) {
+        if (!silent) showGhStatus(`エラー: ${e.message}`, false);
+      }
+    }
+
+    async function checkServer() {
+      const badge = document.getElementById("server-badge");
+      try {
+        const localGh = JSON.parse(localStorage.getItem(GH_LOCAL_CFG_KEY) || "null");
+        applyGhConfigToUI(localGh);
+      } catch (e) {}
+
+      try {
+        const res = await fetch("/api/config");
+        if (res.ok) {
+          const cfg = await res.json();
+          serverAvailable = true;
+          badge.textContent = "OneDrive + Obsidian Connected";
+          badge.style.color = "#56d364";
+          badge.style.borderColor = "rgba(46,160,67,0.5)";
+          if (cfg.obsidian_dir) {
+            document.getElementById("obsidian-dir-input").value = cfg.obsidian_dir;
+          }
+          applyGhConfigToUI(cfg);
+          await syncWithLocalServer(true);
+          return;
+        }
+      } catch (e) {}
+
+      serverAvailable = false;
+      badge.textContent = "Cloud / Mobile Mode";
+      document.getElementById("onedrive-sync-status").textContent =
+        "ℹ スマホ・外部ブラウザモード（下のGitHub同期でPCと共有できます）";
+      document.getElementById("onedrive-sync-status").style.color = "#8b93a7";
+    }
+
+    function showStatus(msg, isOk) {
+      const el = document.getElementById("save-status");
+      el.textContent = msg;
+      el.className = "status-msg " + (isOk ? "ok" : "err");
+    }
+
+    document.getElementById("save-dir-btn").addEventListener("click", async () => {
+      const dir = document.getElementById("obsidian-dir-input").value.trim();
+      if (!serverAvailable) {
+        showStatus("PCのローカルサーバー（server.py）起動時のみ使用できます。", false);
+        return;
+      }
+      const res = await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ obsidian_dir: dir })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showStatus("保存先フォルダを記憶しました: " + data.config.obsidian_dir, true);
+      } else {
+        showStatus(data.error || "保存に失敗しました", false);
+      }
+    });
+
+    document.getElementById("save-gh-cfg-btn").addEventListener("click", async () => {
+      const cfg = getGhConfigFromUI();
+      localStorage.setItem(GH_LOCAL_CFG_KEY, JSON.stringify(cfg));
+      if (serverAvailable) {
+        await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(cfg)
+        });
+      }
+      showGhStatus("GitHub同期設定を保存しました。", true);
+    });
+
+    document.getElementById("gh-sync-btn").addEventListener("click", () => syncWithGitHub(false));
+    document.getElementById("sync-now-btn").addEventListener("click", async () => {
+      if (serverAvailable) await syncWithLocalServer(false);
+      const cfg = getGhConfigFromUI();
+      if (cfg.gh_repo && cfg.gh_token) {
+        await syncWithGitHub(false);
+      } else if (!serverAvailable) {
+        if (isMobileLayout()) switchMobileView("sync");
+        else switchInnerTab("sync");
+        showGhStatus("スマホ同期を使うにはGitHub設定を入力してください。", false);
+      }
+    });
+
+    function switchInnerTab(tabName) {
+      document.querySelectorAll(".tab").forEach(t => {
+        t.classList.toggle("active", t.dataset.tab === tabName);
+      });
+      document.querySelectorAll(".tab-content").forEach(c => {
+        c.classList.toggle("active", c.id === "tab-" + tabName);
+      });
+      if (tabName === "export") updatePreview();
+    }
+
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.addEventListener("click", () => switchInnerTab(tab.dataset.tab));
+    });
+
+    function switchMobileView(viewName) {
+      const viewerPane = document.getElementById("viewer-pane");
+      const notePane = document.getElementById("note-pane");
+
+      document.querySelectorAll(".mobile-nav-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.mobileView === viewName);
+      });
+
+      if (viewName === "viewer") {
+        viewerPane.classList.remove("mobile-hidden");
+        notePane.classList.remove("mobile-visible");
+      } else {
+        viewerPane.classList.add("mobile-hidden");
+        notePane.classList.add("mobile-visible");
+        switchInnerTab(viewName);
+      }
+    }
+
+    document.querySelectorAll(".mobile-nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchMobileView(btn.dataset.mobileView));
+    });
+
+    function setActivePageUI(pageNum, shouldPersist = true) {
+      if (!pdfDoc) return;
+      const clamped = Math.min(Math.max(1, pageNum), pdfDoc.numPages);
+      if (currentPage === clamped && shouldPersist) return;
+      currentPage = clamped;
+      document.getElementById("page-num").value = currentPage;
+      document.getElementById("current-page-label").textContent = `p.${currentPage}`;
+
+      if (shouldPersist && currentDocId && state.docs[currentDocId]) {
+        clearTimeout(scrollSaveTimer);
+        scrollSaveTimer = setTimeout(() => {
+          state.docs[currentDocId].lastPage = currentPage;
+          state.docs[currentDocId].updatedAt = new Date().toISOString();
+          persist(true);
+        }, 300);
+      }
+    }
+
+    async function renderSinglePageSlot(pageNum) {
+      if (!pdfDoc || renderedPages.has(pageNum) || renderTasks.has(pageNum)) return;
+      const slot = pageSlots[pageNum - 1];
+      if (!slot) return;
+
+      renderedPages.add(pageNum);
+      try {
+        const page = await pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale });
+        const widthPx = Math.floor(viewport.width);
+        const heightPx = Math.floor(viewport.height);
+
+        slot.style.width = `${widthPx}px`;
+        slot.style.height = `${heightPx}px`;
+        slot.style.setProperty("--scale-factor", scale);
+
+        let canvas = slot.querySelector("canvas");
+        if (!canvas) {
+          canvas = document.createElement("canvas");
+          slot.insertBefore(canvas, slot.firstChild);
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${widthPx}px`;
+        canvas.style.height = `${heightPx}px`;
+
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const task = page.render({ canvasContext: ctx, viewport });
+        renderTasks.set(pageNum, task);
+        await task.promise;
+        renderTasks.delete(pageNum);
+
+        // テキスト選択用レイヤーの描画
+        let textLayerDiv = slot.querySelector(".textLayer");
+        if (textLayerDiv) textLayerDiv.remove();
+        textLayerDiv = document.createElement("div");
+        textLayerDiv.className = "textLayer";
+        textLayerDiv.style.width = `${widthPx}px`;
+        textLayerDiv.style.height = `${heightPx}px`;
+        slot.insertBefore(textLayerDiv, slot.querySelector(".page-num-overlay"));
+
+        const textContent = await page.getTextContent();
+        await pdfjsLib.renderTextLayer({
+          textContentSource: textContent,
+          container: textLayerDiv,
+          viewport: viewport,
+          textDivs: []
+        }).promise;
+      } catch (err) {
+        renderTasks.delete(pageNum);
+        renderedPages.delete(pageNum);
+      }
+    }
+
+    function unloadPageSlot(pageNum) {
+      if (!renderedPages.has(pageNum)) return;
+      const task = renderTasks.get(pageNum);
+      if (task) {
+        try { task.cancel(); } catch (e) {}
+        renderTasks.delete(pageNum);
+      }
+      const slot = pageSlots[pageNum - 1];
+      if (slot) {
+        const canvas = slot.querySelector("canvas");
+        if (canvas) canvas.remove();
+        const tl = slot.querySelector(".textLayer");
+        if (tl) tl.remove();
+      }
+      renderedPages.delete(pageNum);
+    }
+
+    function buildPageSlots() {
+      const container = document.getElementById("pages-container");
+      const viewerPane = document.getElementById("viewer-pane");
+      container.innerHTML = "";
+      pageSlots = [];
+      renderedPages.clear();
+      renderTasks.forEach(t => { try { t.cancel(); } catch (e) {} });
+      renderTasks.clear();
+
+      if (renderObserver) renderObserver.disconnect();
+
+      const estWidth = Math.floor(basePageSize.width * scale);
+      const estHeight = Math.floor(basePageSize.height * scale);
+
+      for (let i = 1; i <= pdfDoc.numPages; i++) {
+        const slot = document.createElement("div");
+        slot.className = "pdf-page-slot";
+        slot.dataset.page = String(i);
+        slot.style.width = `${estWidth}px`;
+        slot.style.height = `${estHeight}px`;
+
+        const label = document.createElement("div");
+        label.className = "page-num-overlay";
+        label.textContent = `${i} / ${pdfDoc.numPages}`;
+        slot.appendChild(label);
+
+        container.appendChild(slot);
+        pageSlots.push(slot);
+      }
+
+      renderObserver = new IntersectionObserver(
+        entries => {
+          entries.forEach(entry => {
+            const p = parseInt(entry.target.dataset.page, 10);
+            if (entry.isIntersecting) {
+              renderSinglePageSlot(p);
+              if (p > 1) renderSinglePageSlot(p - 1);
+              if (p < pdfDoc.numPages) renderSinglePageSlot(p + 1);
+            } else {
+              if (Math.abs(p - currentPage) > 6) {
+                unloadPageSlot(p);
+              }
+            }
+          });
+        },
+        {
+          root: viewerPane,
+          rootMargin: "700px 0px"
+        }
+      );
+
+      pageSlots.forEach(slot => renderObserver.observe(slot));
+    }
+
+    function scrollToPage(pageNum, smooth = false) {
+      if (!pdfDoc || pageSlots.length === 0) return;
+      const targetNum = Math.min(Math.max(1, pageNum), pdfDoc.numPages);
+      const slot = pageSlots[targetNum - 1];
+      if (!slot) return;
+
+      isProgrammaticScroll = true;
+      setActivePageUI(targetNum, true);
+      renderSinglePageSlot(targetNum);
+      if (targetNum > 1) renderSinglePageSlot(targetNum - 1);
+      if (targetNum < pdfDoc.numPages) renderSinglePageSlot(targetNum + 1);
+
+      slot.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      setTimeout(() => { isProgrammaticScroll = false; }, 350);
+    }
+
+    document.getElementById("viewer-pane").addEventListener("scroll", () => {
+      if (!pdfDoc || pageSlots.length === 0 || isProgrammaticScroll) return;
+      const viewerPane = document.getElementById("viewer-pane");
+      const viewerRect = viewerPane.getBoundingClientRect();
+      const midY = viewerRect.top + viewerRect.height * 0.35;
+
+      let bestPage = currentPage;
+      let bestDist = Infinity;
+      const searchStart = Math.max(1, currentPage - 15);
+      const searchEnd = Math.min(pdfDoc.numPages, currentPage + 15);
+
+      for (let i = searchStart; i <= searchEnd; i++) {
+        const rect = pageSlots[i - 1].getBoundingClientRect();
+        if (rect.top <= midY && rect.bottom >= midY) {
+          bestPage = i;
+          bestDist = 0;
+          break;
+        }
+        const dist = Math.min(Math.abs(rect.top - midY), Math.abs(rect.bottom - midY));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPage = i;
+        }
+      }
+
+      if (bestDist > 600) {
+        for (let i = 1; i <= pdfDoc.numPages; i++) {
+          const rect = pageSlots[i - 1].getBoundingClientRect();
+          if (rect.bottom >= viewerRect.top && rect.top <= midY) {
+            bestPage = i;
+          } else if (rect.top > midY) {
+            break;
+          }
+        }
+      }
+
+      setActivePageUI(bestPage, true);
+    }, { passive: true });
+
+    // =========================================
+    // PDF テキスト選択検知 ＆ 引用欄へのワンクリック転送
+    // =========================================
+    function cleanPdfSelectionText(raw) {
+      // PDF特有の不要な連続改行・行末ハイフン結合を自然な文章へ整形
+      return raw
+        .replace(/-\s*\n\s*/g, "")
+        .replace(/\r?\n+/g, " ")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+    }
+
+    function updateQuoteFloatBar() {
+      const sel = window.getSelection();
+      const floatBar = document.getElementById("quote-float-bar");
+      if (!sel || sel.isCollapsed) {
+        floatBar.classList.remove("visible");
+        selectedQuoteText = "";
+        return;
+      }
+
+      const rawText = sel.toString();
+      if (!rawText || !rawText.trim()) {
+        floatBar.classList.remove("visible");
+        selectedQuoteText = "";
+        return;
+      }
+
+      // 選択範囲がPDFビューア内にあるか判定
+      const anchorNode = sel.anchorNode;
+      const el = anchorNode && anchorNode.nodeType === Node.TEXT_NODE ? anchorNode.parentElement : anchorNode;
+      const pageSlot = el && el.closest ? el.closest(".pdf-page-slot") : null;
+      if (!pageSlot) {
+        floatBar.classList.remove("visible");
+        selectedQuoteText = "";
+        return;
+      }
+
+      selectedQuoteText = cleanPdfSelectionText(rawText);
+      selectedQuotePage = parseInt(pageSlot.dataset.page || String(currentPage), 10);
+
+      document.getElementById("quote-preview-snippet").textContent = `「${selectedQuoteText}」`;
+      document.getElementById("send-quote-btn").textContent = `💬 引用欄に送る (p.${selectedQuotePage})`;
+      floatBar.classList.add("visible");
+    }
+
+    document.addEventListener("selectionchange", () => {
+      updateQuoteFloatBar();
+    });
+
+    document.getElementById("send-quote-btn").addEventListener("click", () => {
+      if (!selectedQuoteText) return;
+
+      // 選択したページの番号を現在の対象ページとして同期
+      setActivePageUI(selectedQuotePage, true);
+
+      // 種別を「引用」に自動切替し、入力欄へ反映（既存入力があれば改行して追記）
+      document.getElementById("note-type").value = "引用";
+      const noteInput = document.getElementById("note-input");
+      if (noteInput.value.trim()) {
+        noteInput.value = noteInput.value.trim() + "\n" + selectedQuoteText;
+      } else {
+        noteInput.value = selectedQuoteText;
+      }
+
+      // 選択解除＆バー非表示
+      window.getSelection().removeAllRanges();
+      document.getElementById("quote-float-bar").classList.remove("visible");
+
+      // スマホならメモタブへ自動切り替えしてフォーカス
+      if (isMobileLayout()) {
+        switchMobileView("notes");
+      } else {
+        switchInnerTab("notes");
+      }
+      noteInput.focus();
+    });
+
+    function calcFitWidthScale() {
+      const viewerPane = document.getElementById("viewer-pane");
+      const padding = isMobileLayout() ? 20 : 48;
+      const availWidth = Math.max(260, viewerPane.clientWidth - padding);
+      return +(availWidth / basePageSize.width).toFixed(2);
+    }
+
+    async function loadPdfFile(file) {
+      if (!file || file.type !== "application/pdf") return;
+
+      if (serverAvailable) await syncWithLocalServer(true);
+
+      const docId = `${file.name}__${file.size}`;
+      currentDocId = docId;
+
+      if (!state.docs[docId]) {
+        state.docs[docId] = {
+          id: docId,
+          fileName: file.name,
+          title: file.name.replace(/\.pdf$/i, ""),
+          author: "",
+          citekey: "",
+          tags: "reading, literature",
+          lastPage: 1,
+          totalPages: 0,
+          updatedAt: new Date().toISOString(),
+          notes: []
+        };
+      }
+
+      const docData = state.docs[docId];
+      document.getElementById("meta-title").value = docData.title || "";
+      document.getElementById("meta-author").value = docData.author || "";
+      document.getElementById("meta-citekey").value = docData.citekey || "";
+      document.getElementById("meta-tags").value = docData.tags || "reading, literature";
+
+      const arrayBuffer = await file.arrayBuffer();
+      pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      docData.totalPages = pdfDoc.numPages;
+
+      const firstPage = await pdfDoc.getPage(1);
+      const vp1 = firstPage.getViewport({ scale: 1.0 });
+      basePageSize = { width: vp1.width, height: vp1.height };
+
+      document.getElementById("page-count").textContent = pdfDoc.numPages;
+      document.getElementById("drop-zone").style.display = "none";
+      document.getElementById("pages-container").style.display = "flex";
+
+      if (isMobileLayout()) {
+        switchMobileView("viewer");
+        scale = calcFitWidthScale();
+        document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
+      }
+
+      buildPageSlots();
+      const startPage = Math.min(Math.max(1, docData.lastPage || 1), pdfDoc.numPages);
+      scrollToPage(startPage, false);
+      renderNotes();
+      persist(true);
+    }
+
+    ["meta-title", "meta-author", "meta-citekey", "meta-tags"].forEach(id => {
+      document.getElementById(id).addEventListener("input", () => {
+        if (!currentDocId || !state.docs[currentDocId]) return;
+        const d = state.docs[currentDocId];
+        d.title = document.getElementById("meta-title").value;
+        d.author = document.getElementById("meta-author").value;
+        d.citekey = document.getElementById("meta-citekey").value;
+        d.tags = document.getElementById("meta-tags").value;
+        d.updatedAt = new Date().toISOString();
+        persist(true);
+      });
+    });
+
+    function addNote() {
+      const text = document.getElementById("note-input").value.trim();
+      if (!text) return;
+      if (!currentDocId) {
+        alert("先にPDFを開いてください。");
+        return;
+      }
+      const type = document.getElementById("note-type").value;
+      state.docs[currentDocId].notes.push({
+        id: Date.now(),
+        page: currentPage,
+        type,
+        text,
+        createdAt: new Date().toISOString()
+      });
+      state.docs[currentDocId].updatedAt = new Date().toISOString();
+      document.getElementById("note-input").value = "";
+      renderNotes();
+      persist(true);
+    }
+
+    document.getElementById("add-note-btn").addEventListener("click", addNote);
+    document.getElementById("note-input").addEventListener("keydown", e => {
+      if (e.ctrlKey && e.key === "Enter") addNote();
+    });
+
+    function renderNotes() {
+      const list = document.getElementById("note-list");
+      const mobileBadge = document.getElementById("mobile-note-count");
+      list.innerHTML = "";
+      if (!currentDocId || !state.docs[currentDocId]) {
+        document.getElementById("note-count").textContent = "0";
+        mobileBadge.style.display = "none";
+        return;
+      }
+      const notes = state.docs[currentDocId].notes;
+      document.getElementById("note-count").textContent = notes.length;
+      if (notes.length > 0) {
+        mobileBadge.textContent = notes.length;
+        mobileBadge.style.display = "inline-block";
+      } else {
+        mobileBadge.style.display = "none";
+      }
+
+      notes.slice().sort((a, b) => a.page - b.page).forEach(n => {
+        const card = document.createElement("div");
+        card.className = "note-card";
+        card.innerHTML = `
+          <div class="note-card-header">
+            <div>
+              <span class="page-badge" data-page="${n.page}">p.${n.page}</span>
+              <span class="type-tag">${n.type}</span>
+            </div>
+            <button style="padding:3px 8px; font-size:12px; color:var(--danger); min-height:28px;" data-del="${n.id}">削除</button>
+          </div>
+          <div class="note-body"></div>
+        `;
+        card.querySelector(".note-body").textContent = n.text;
+        card.querySelector(".page-badge").addEventListener("click", () => {
+          if (isMobileLayout()) switchMobileView("viewer");
+          scrollToPage(n.page, true);
+        });
+        card.querySelector("[data-del]").addEventListener("click", () => {
+          state.docs[currentDocId].notes = state.docs[currentDocId].notes.filter(x => x.id !== n.id);
+          state.docs[currentDocId].updatedAt = new Date().toISOString();
+          renderNotes();
+          persist(true);
+        });
+        list.appendChild(card);
+      });
+    }
+
+    function buildMarkdown(doc) {
+      if (!doc) return "";
+      const tagsList = (doc.tags || "")
+        .split(",")
+        .map(t => t.trim())
+        .filter(Boolean)
+        .map(t => `  - ${t}`)
+        .join("\n");
+
+      const today = new Date().toISOString().slice(0, 10);
+      const citeRef = doc.citekey ? `[@${doc.citekey}]` : "";
+
+      let md = `---
+title: "${(doc.title || doc.fileName).replace(/"/g, '\\"')}"
+author: "${(doc.author || "").replace(/"/g, '\\"')}"
+citekey: "${doc.citekey || ""}"
+source_file: "${doc.fileName}"
+progress: "${doc.lastPage} / ${doc.totalPages || "?"}"
+updated: ${today}
+tags:
+${tagsList || "  - reading"}
+---
+
+# ${doc.title || doc.fileName}
+
+- **著者**: ${doc.author || "未設定"}
+- **進捗**: p.${doc.lastPage} / ${doc.totalPages || "?"}
+${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
+## 読書メモ・引用
+
+`;
+      const sorted = (doc.notes || []).slice().sort((a, b) => a.page - b.page);
+      if (sorted.length === 0) {
+        md += "_（メモはまだありません）_\n";
+      } else {
+        sorted.forEach(n => {
+          const pageCitation = doc.citekey ? `[@${doc.citekey}, p. ${n.page}]` : `(p.${n.page})`;
+          if (n.type === "引用") {
+            const quoted = n.text.split("\n").map(l => `> ${l}`).join("\n");
+            md += `### p.${n.page} [${n.type}]\n${quoted}\n— ${pageCitation}\n\n`;
+          } else {
+            md += `### p.${n.page} [${n.type}]\n${n.text} ${pageCitation}\n\n`;
+          }
+        });
+      }
+      return md;
+    }
+
+    function updatePreview() {
+      const doc = currentDocId ? state.docs[currentDocId] : null;
+      document.getElementById("md-preview").value = buildMarkdown(doc);
+    }
+
+    async function saveDirectlyToObsidian(targetDocId = currentDocId) {
+      const doc = targetDocId ? state.docs[targetDocId] : null;
+      if (!doc) {
+        alert("保存対象の文献がありません。先にPDFを開いてください。");
+        return;
+      }
+      const md = buildMarkdown(doc);
+      const baseName = (doc.title || doc.fileName.replace(/\.pdf$/i, "")).trim() || "reading_note";
+      const filename = `${baseName}.md`;
+
+      if (!serverAvailable) {
+        downloadFallback(filename, md);
+        return;
+      }
+
+      const obsidianDir = document.getElementById("obsidian-dir-input").value.trim();
+      const res = await fetch("/api/save-md", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          obsidian_dir: obsidianDir,
+          filename,
+          content: md
+        })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showStatus("保存完了: " + data.saved_path, true);
+        const btn = document.getElementById("quick-save-btn");
+        const orig = btn.textContent;
+        btn.textContent = "✅ 保存完了！";
+        setTimeout(() => (btn.textContent = orig), 2000);
+      } else {
+        if (isMobileLayout()) switchMobileView("export");
+        else switchInnerTab("export");
+        showStatus(data.error || "保存に失敗しました", false);
+      }
+    }
+
+    function downloadFallback(filename, content) {
+      const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("direct-save-btn").addEventListener("click", () => saveDirectlyToObsidian());
+    document.getElementById("quick-save-btn").addEventListener("click", () => saveDirectlyToObsidian());
+
+    document.getElementById("download-md-btn").addEventListener("click", () => {
+      const doc = currentDocId ? state.docs[currentDocId] : null;
+      if (!doc) return;
+      const baseName = (doc.title || doc.fileName.replace(/\.pdf$/i, "")).trim() || "reading_note";
+      downloadFallback(`${baseName}.md`, buildMarkdown(doc));
+    });
+
+    document.getElementById("copy-md-btn").addEventListener("click", async () => {
+      const text = document.getElementById("md-preview").value;
+      await navigator.clipboard.writeText(text);
+      showStatus("クリップボードにコピーしました。", true);
+    });
+
+    function renderLibrary() {
+      const container = document.getElementById("library-list");
+      container.innerHTML = "";
+      const entries = Object.values(state.docs).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+      if (entries.length === 0) {
+        container.innerHTML = `<div style="font-size:12px; color:var(--muted);">まだ履歴がありません。</div>`;
+        return;
+      }
+      entries.forEach(doc => {
+        const item = document.createElement("div");
+        item.className = "lib-item";
+        item.innerHTML = `
+          <div>
+            <div class="lib-title">${doc.title || doc.fileName}</div>
+            <div class="lib-sub">進捗: p.${doc.lastPage} / ${doc.totalPages || "?"} ・ メモ ${doc.notes.length}件</div>
+          </div>
+          <button class="success" style="flex-shrink:0;">保存</button>
+        `;
+        item.querySelector("button").addEventListener("click", () => saveDirectlyToObsidian(doc.id));
+        container.appendChild(item);
+      });
+    }
+
+    document.getElementById("prev-page").addEventListener("click", () => scrollToPage(currentPage - 1, true));
+    document.getElementById("next-page").addEventListener("click", () => scrollToPage(currentPage + 1, true));
+    document.getElementById("page-num").addEventListener("change", e => scrollToPage(parseInt(e.target.value, 10), false));
+
+    function applyZoom(newScale) {
+      const keepPage = currentPage;
+      scale = newScale;
+      document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
+      if (!pdfDoc) return;
+      buildPageSlots();
+      scrollToPage(keepPage, false);
+    }
+
+    document.getElementById("zoom-in").addEventListener("click", () => {
+      applyZoom(Math.min(3.0, +(scale + 0.2).toFixed(2)));
+    });
+    document.getElementById("zoom-out").addEventListener("click", () => {
+      applyZoom(Math.max(0.4, +(scale - 0.2).toFixed(2)));
+    });
+    document.getElementById("fit-width-btn").addEventListener("click", () => {
+      if (!pdfDoc) return;
+      applyZoom(calcFitWidthScale());
+    });
+
+    document.getElementById("file-input").addEventListener("change", e => loadPdfFile(e.target.files[0]));
+    const viewerPane = document.getElementById("viewer-pane");
+    viewerPane.addEventListener("dragover", e => {
+      e.preventDefault();
+      document.getElementById("drop-zone").classList.add("dragover");
+    });
+    viewerPane.addEventListener("dragleave", () => {
+      document.getElementById("drop-zone").classList.remove("dragover");
+    });
+    viewerPane.addEventListener("drop", e => {
+      e.preventDefault();
+      document.getElementById("drop-zone").classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) loadPdfFile(e.dataTransfer.files[0]);
+    });
+
+    (async () => {
+      await checkServer();
+      renderLibrary();
+      const cfg = getGhConfigFromUI();
+      if (cfg.gh_repo && cfg.gh_token) {
+        await syncWithGitHub(true);
+      }
+    })();
+  </script>
+</body>
+</html>
