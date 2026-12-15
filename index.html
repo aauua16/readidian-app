@@ -588,6 +588,10 @@
             <input type="text" id="meta-citekey" placeholder="例: omori2020" />
           </div>
           <div class="full">
+            <label class="field-label">PDFの場所（フォルダ・パス・URL。Obsidianのノートに記録）</label>
+            <input type="text" id="meta-path" placeholder="例: C:\Users\komada fuga\Dropbox\本\総合商社の歴史.pdf" />
+          </div>
+          <div class="full">
             <label class="field-label">ページ補正（本のページ = PDFページ + 補正値）</label>
             <div style="display:flex; gap:6px; align-items:center;">
               <input type="number" id="meta-offset" value="0" style="width:90px;" />
@@ -1530,6 +1534,7 @@
         document.getElementById("meta-author").value = docData.author || "";
         document.getElementById("meta-citekey").value = docData.citekey || "";
         document.getElementById("meta-tags").value = docData.tags || "reading, literature";
+        document.getElementById("meta-path").value = docData.sourcePath || "";
         document.getElementById("meta-offset").value = Number.isFinite(docData.pageOffset) ? docData.pageOffset : 0;
 
         currentBlobUrl = URL.createObjectURL(file);
@@ -1578,7 +1583,7 @@
       }
     }
 
-    ["meta-title", "meta-author", "meta-citekey", "meta-tags"].forEach(id => {
+    ["meta-title", "meta-author", "meta-citekey", "meta-tags", "meta-path"].forEach(id => {
       document.getElementById(id).addEventListener("input", () => {
         if (!currentDocId || !state.docs[currentDocId]) return;
         const d = state.docs[currentDocId];
@@ -1586,6 +1591,7 @@
         d.author = document.getElementById("meta-author").value;
         d.citekey = document.getElementById("meta-citekey").value;
         d.tags = document.getElementById("meta-tags").value;
+        d.sourcePath = document.getElementById("meta-path").value.trim();
         d.updatedAt = new Date().toISOString();
         persist(true);
       });
@@ -1690,6 +1696,7 @@ title: "${(doc.title || doc.fileName).replace(/"/g, '\\"')}"
 author: "${(doc.author || "").replace(/"/g, '\\"')}"
 citekey: "${doc.citekey || ""}"
 source_file: "${doc.fileName}"
+source_path: "${(doc.sourcePath || "").replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"
 progress: "${doc.lastPage} / ${doc.totalPages || "?"}"
 updated: ${today}
 tags:
@@ -1700,7 +1707,7 @@ ${tagsList || "  - reading"}
 
 - **著者**: ${doc.author || "未設定"}
 - **進捗**: p.${toBook(doc.lastPage, doc)} / ${doc.totalPages ? toBook(doc.totalPages, doc) : "?"}（PDF ${doc.lastPage} / ${doc.totalPages || "?"}）
-${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
+${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
 ## 読書メモ・引用
 
 `;
@@ -1782,7 +1789,16 @@ ${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
     }
 
     document.getElementById("direct-save-btn").addEventListener("click", () => saveDirectlyToObsidian());
-    document.getElementById("quick-save-btn").addEventListener("click", () => saveDirectlyToObsidian());
+    // メモ欄の保存ボタンは、保存せずにObsidian保存タブへ移動し、内容を確認してから保存する
+    document.getElementById("quick-save-btn").addEventListener("click", () => {
+      if (!currentDocId || !state.docs[currentDocId]) {
+        alert("保存対象の文献がありません。先にPDFを開いてください。");
+        return;
+      }
+      updatePreview();
+      if (isMobileLayout()) switchMobileView("export");
+      else switchInnerTab("export");
+    });
 
     document.getElementById("download-md-btn").addEventListener("click", () => {
       const doc = currentDocId ? state.docs[currentDocId] : null;
