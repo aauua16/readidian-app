@@ -207,7 +207,10 @@
       padding: 2px 7px;
       border-radius: 4px;
       pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s;
     }
+    #viewer-pane.is-scrolling .page-num-overlay { opacity: 1; }
 
     /* Floating Quote Action Bar */
     #quote-float-bar {
@@ -1342,6 +1345,10 @@
     }
 
     document.getElementById("viewer-pane").addEventListener("scroll", () => {
+      const vp = document.getElementById("viewer-pane");
+      vp.classList.add("is-scrolling");
+      clearTimeout(vp._scrollHideTimer);
+      vp._scrollHideTimer = setTimeout(() => vp.classList.remove("is-scrolling"), 900);
       if (!pdfDoc || pageSlots.length === 0 || isProgrammaticScroll) return;
       const viewerPane = document.getElementById("viewer-pane");
       const viewerRect = viewerPane.getBoundingClientRect();
