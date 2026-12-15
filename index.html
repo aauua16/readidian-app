@@ -1616,7 +1616,7 @@
 
     document.getElementById("add-note-btn").addEventListener("click", addNote);
     document.getElementById("note-input").addEventListener("keydown", e => {
-      if (e.ctrlKey && e.key === "Enter") addNote();
+      if ((e.shiftKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); addNote(); }
     });
 
     function renderNotes() {
