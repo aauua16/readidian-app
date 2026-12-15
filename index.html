@@ -527,7 +527,7 @@
 
     <div class="toolbar-group page-nav">
       <button id="prev-page" title="前のページへ移動">▲</button>
-      <input type="number" id="page-num" value="1" min="1" />
+      <input type="number" id="page-num" value="1" />
       <span style="font-size:12px; color:var(--muted); white-space:nowrap;">/ <span id="page-count">0</span></span>
       <button id="next-page" title="次のページへ移動">▼</button>
     </div>
@@ -584,6 +584,13 @@
             <input type="text" id="meta-citekey" placeholder="例: omori2020" />
           </div>
           <div class="full">
+            <label class="field-label">ページ補正（本のページ = PDFページ + 補正値）</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="number" id="meta-offset" value="0" style="width:90px;" />
+              <button id="set-offset-btn" type="button" style="font-size:12px;">今見ているページを本の○ページに設定</button>
+            </div>
+          </div>
+          <div class="full">
             <label class="field-label">タグ（カンマ区切り）</label>
             <input type="text" id="meta-tags" value="reading, literature" />
           </div>
@@ -597,7 +604,15 @@
               <option value="要約">📌 要約</option>
               <option value="論点・疑問">❓ 論点・疑問</option>
             </select>
-            <span style="font-size:12px; color:var(--muted);">対象: <strong id="current-page-label">p.1</strong></span>
+            <span style="font-size:12px; color:var(--muted); display:flex; align-items:center; gap:4px;">p.
+              <input type="number" id="note-page-start" style="width:64px;" title="開始ページ（本のページ）" />
+              <span id="range-controls" style="display:none; align-items:center; gap:4px;">–
+              <input type="number" id="note-page-end" style="width:64px;" placeholder="終" title="終了ページ（複数ページにまたがる場合）" />
+              <button type="button" id="range-minus-btn" title="終了ページを1つ戻す" style="padding:2px 8px; min-height:26px;">−</button>
+              <button type="button" id="range-plus-btn" title="終了ページを次のページへ延ばす" style="padding:2px 8px; min-height:26px;">＋</button>
+              </span>
+              <button type="button" id="multi-toggle-btn" title="押すと開始ページを固定し、スクロールした先のページまで複数ページの引用にします" style="padding:2px 8px; min-height:26px; font-size:12px;">📚 複数ページ</button>
+            </span>
             <button class="primary" id="add-note-btn" style="margin-left:auto;">追加</button>
           </div>
           <textarea id="note-input" placeholder="PDF上の文章を選択して転送するか、直接メモを入力..."></textarea>
@@ -735,6 +750,67 @@
 
     let selectedQuoteText = "";
     let selectedQuotePage = 1;
+    let selectedQuotePageEnd = 1;
+    let composerManual = false; // ユーザーがページ欄を手で編集したか
+    let multiMode = false;      // 複数ページ引用モード（開始ページ固定、終了ページはスクロールに追従）
+    let multiStart = 1;
+    let multiEnd = 1;
+
+    function getOffset() {
+      const d = currentDocId && state.docs[currentDocId];
+      return d && Number.isFinite(d.pageOffset) ? d.pageOffset : 0;
+    }
+    function toBook(pdfPage, doc) {
+      const d = doc || (currentDocId && state.docs[currentDocId]);
+      return pdfPage + (d && Number.isFinite(d.pageOffset) ? d.pageOffset : 0);
+    }
+    function toPdf(bookPage) { return bookPage - getOffset(); }
+    function formatPageRange(start, end, doc, long) {
+      const a = toBook(start, doc);
+      const b = toBook(end == null ? start : end, doc);
+      const pp = long ? "pp." : "pp.";
+      return b > a ? `${pp}${a}–${b}` : `p.${a}`;
+    }
+    function updateComposerPages() {
+      const sEl = document.getElementById("note-page-start");
+      const eEl = document.getElementById("note-page-end");
+      if (multiMode) {
+        sEl.value = toBook(multiStart);
+        eEl.value = multiEnd > multiStart ? toBook(multiEnd) : "";
+        return;
+      }
+      if (composerManual) return;
+      sEl.value = toBook(selectedQuoteText ? selectedQuotePage : currentPage);
+      eEl.value = "";
+    }
+    function setMultiMode(on) {
+      multiMode = on;
+      document.getElementById("range-controls").style.display = on ? "inline-flex" : "none";
+      const btn = document.getElementById("multi-toggle-btn");
+      btn.textContent = on ? "📚 複数ページ: ON" : "📚 複数ページ";
+      btn.classList.toggle("primary", on);
+      if (on) {
+        const v = parseInt(document.getElementById("note-page-start").value, 10);
+        multiStart = Number.isFinite(v) ? toPdf(v) : currentPage;
+        multiEnd = Math.max(multiStart, currentPage);
+      } else {
+        composerManual = false;
+        document.getElementById("note-page-end").value = "";
+      }
+      updateComposerPages();
+    }
+    function refreshPageDisplays() {
+      if (!pdfDoc) return;
+      document.getElementById("page-num").value = toBook(currentPage);
+      document.getElementById("page-count").textContent = toBook(pdfDoc.numPages);
+      pageSlots.forEach((slot, i) => {
+        const lbl = slot.querySelector(".page-num-overlay");
+        if (lbl) lbl.textContent = `本 p.${toBook(i + 1)} （PDF ${i + 1}/${pdfDoc.numPages}）`;
+      });
+      updateComposerPages();
+      renderNotes();
+      updatePreview();
+    }
 
     const state = {
       docs: JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
@@ -1058,8 +1134,9 @@
       const clamped = Math.min(Math.max(1, pageNum), pdfDoc.numPages);
       if (currentPage === clamped && shouldPersist) return;
       currentPage = clamped;
-      document.getElementById("page-num").value = currentPage;
-      document.getElementById("current-page-label").textContent = `p.${currentPage}`;
+      document.getElementById("page-num").value = toBook(currentPage);
+      if (multiMode) multiEnd = Math.max(multiStart, currentPage);
+      updateComposerPages(); // 手動で決めたページ範囲（composerManual）は上書きしない
 
       // 高速スクロールで大量に描画された過去ページを即座にメモリ解放
       pruneDistantPages(currentPage);
@@ -1211,7 +1288,7 @@
 
         const label = document.createElement("div");
         label.className = "page-num-overlay";
-        label.textContent = `${i} / ${pdfDoc.numPages}`;
+        label.textContent = `本 p.${toBook(i)} （PDF ${i}/${pdfDoc.numPages}）`;
         slot.appendChild(label);
 
         frag.appendChild(slot);
@@ -1339,11 +1416,20 @@
         return;
       }
 
+      const slotOf = node => {
+        const e2 = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+        const sl = e2 && e2.closest ? e2.closest(".pdf-page-slot") : null;
+        return sl ? parseInt(sl.dataset.page, 10) : NaN;
+      };
+      const pA = parseInt(pageSlot.dataset.page || String(currentPage), 10);
+      let pF = slotOf(sel.focusNode);
+      if (!Number.isFinite(pF)) pF = pA;
       selectedQuoteText = cleanPdfSelectionText(rawText);
-      selectedQuotePage = parseInt(pageSlot.dataset.page || String(currentPage), 10);
+      selectedQuotePage = multiMode ? Math.min(pA, pF) : pA;
+      selectedQuotePageEnd = multiMode ? Math.max(pA, pF) : pA;
 
       document.getElementById("quote-preview-snippet").textContent = `「${selectedQuoteText}」`;
-      document.getElementById("send-quote-btn").textContent = `💬 引用欄に送る (p.${selectedQuotePage})`;
+      document.getElementById("send-quote-btn").textContent = `💬 引用欄に送る (${formatPageRange(selectedQuotePage, selectedQuotePageEnd)})`;
       floatBar.classList.add("visible");
     }
 
@@ -1354,9 +1440,19 @@
     document.getElementById("send-quote-btn").addEventListener("click", () => {
       if (!selectedQuoteText) return;
 
-      setActivePageUI(selectedQuotePage, true);
-      document.getElementById("note-type").value = "引用";
       const noteInput = document.getElementById("note-input");
+      if (multiMode) {
+        // 複数ページモード: 開始は固定、選択範囲に合わせて範囲を広げる
+        multiStart = Math.min(multiStart, selectedQuotePage);
+        multiEnd = Math.max(multiEnd, selectedQuotePageEnd);
+        updateComposerPages();
+      } else {
+        setActivePageUI(selectedQuotePage, true);
+        document.getElementById("note-page-start").value = toBook(selectedQuotePage);
+        document.getElementById("note-page-end").value = "";
+        composerManual = true;
+      }
+      document.getElementById("note-type").value = "引用";
       if (noteInput.value.trim()) {
         noteInput.value = noteInput.value.trim() + "\n" + selectedQuoteText;
       } else {
@@ -1426,6 +1522,7 @@
         document.getElementById("meta-author").value = docData.author || "";
         document.getElementById("meta-citekey").value = docData.citekey || "";
         document.getElementById("meta-tags").value = docData.tags || "reading, literature";
+        document.getElementById("meta-offset").value = Number.isFinite(docData.pageOffset) ? docData.pageOffset : 0;
 
         currentBlobUrl = URL.createObjectURL(file);
         const loadingTask = pdfjsLib.getDocument({
@@ -1443,7 +1540,7 @@
         basePageSize = { width: vp1.width, height: vp1.height };
         if (firstPage.cleanup) firstPage.cleanup();
 
-        document.getElementById("page-count").textContent = pdfDoc.numPages;
+        document.getElementById("page-count").textContent = toBook(pdfDoc.numPages);
         document.getElementById("drop-zone").style.display = "none";
         document.getElementById("pages-container").style.display = "flex";
 
@@ -1456,7 +1553,16 @@
         buildPageSlots();
         const startPage = Math.min(Math.max(1, docData.lastPage || 1), pdfDoc.numPages);
         scrollToPage(startPage, false);
-        renderNotes();
+        composerManual = false;
+        setMultiMode(false);
+        if (!Number.isFinite(docData.pageOffset)) {
+          // 最初にページ数を決める（以後は通常どおりスクロールでページが変わる）
+          const ans = prompt(`最初にページ番号を合わせます。\nいま表示中のページ（PDF ${currentPage} ページ目）は、本の何ページですか？\n（キャンセルならPDFのページ番号のまま）`, String(currentPage));
+          const v = ans === null ? NaN : parseInt(ans, 10);
+          docData.pageOffset = Number.isFinite(v) ? v - currentPage : 0;
+          document.getElementById("meta-offset").value = docData.pageOffset;
+        }
+        refreshPageDisplays();
         persist(true);
       } catch (err) {
         console.error(err);
@@ -1485,15 +1591,25 @@
         return;
       }
       const type = document.getElementById("note-type").value;
+      const sBook = parseInt(document.getElementById("note-page-start").value, 10);
+      const eBook = parseInt(document.getElementById("note-page-end").value, 10);
+      let pStart = Number.isFinite(sBook) ? toPdf(sBook) : currentPage;
+      let pEnd = Number.isFinite(eBook) ? toPdf(eBook) : pStart;
+      if (pEnd < pStart) [pStart, pEnd] = [pEnd, pStart];
+      pStart = Math.min(Math.max(1, pStart), pdfDoc ? pdfDoc.numPages : pStart);
+      pEnd = Math.min(Math.max(pStart, pEnd), pdfDoc ? pdfDoc.numPages : pEnd);
       state.docs[currentDocId].notes.push({
         id: Date.now(),
-        page: currentPage,
+        page: pStart,
+        pageEnd: pEnd,
         type,
         text,
         createdAt: new Date().toISOString()
       });
       state.docs[currentDocId].updatedAt = new Date().toISOString();
       document.getElementById("note-input").value = "";
+      composerManual = false;
+      setMultiMode(false);
       renderNotes();
       persist(true);
     }
@@ -1527,7 +1643,7 @@
         card.innerHTML = `
           <div class="note-card-header">
             <div>
-              <span class="page-badge" data-page="${n.page}">p.${n.page}</span>
+              <span class="page-badge" data-page="${n.page}">${formatPageRange(n.page, n.pageEnd, state.docs[currentDocId])}</span>
               <span class="type-tag">${n.type}</span>
             </div>
             <button style="padding:3px 8px; font-size:12px; color:var(--danger); min-height:28px;" data-del="${n.id}">削除</button>
@@ -1575,7 +1691,7 @@ ${tagsList || "  - reading"}
 # ${doc.title || doc.fileName}
 
 - **著者**: ${doc.author || "未設定"}
-- **進捗**: p.${doc.lastPage} / ${doc.totalPages || "?"}
+- **進捗**: p.${toBook(doc.lastPage, doc)} / ${doc.totalPages ? toBook(doc.totalPages, doc) : "?"}（PDF ${doc.lastPage} / ${doc.totalPages || "?"}）
 ${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
 ## 読書メモ・引用
 
@@ -1585,12 +1701,18 @@ ${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
         md += "_（メモはまだありません）_\n";
       } else {
         sorted.forEach(n => {
-          const pageCitation = doc.citekey ? `[@${doc.citekey}, p. ${n.page}]` : `(p.${n.page})`;
+          const multi = n.pageEnd && n.pageEnd > n.page;
+          const a = toBook(n.page, doc);
+          const b = multi ? toBook(n.pageEnd, doc) : a;
+          const label = multi ? `pp.${a}–${b}` : `p.${a}`;
+          const pageCitation = doc.citekey
+            ? `[@${doc.citekey}, ${multi ? `pp. ${a}–${b}` : `p. ${a}`}]`
+            : `(${label})`;
           if (n.type === "引用") {
             const quoted = n.text.split("\n").map(l => `> ${l}`).join("\n");
-            md += `### p.${n.page} [${n.type}]\n${quoted}\n— ${pageCitation}\n\n`;
+            md += `### ${label} [${n.type}]\n${quoted}\n— ${pageCitation}\n\n`;
           } else {
-            md += `### p.${n.page} [${n.type}]\n${n.text} ${pageCitation}\n\n`;
+            md += `### ${label} [${n.type}]\n${n.text} ${pageCitation}\n\n`;
           }
         });
       }
@@ -1681,7 +1803,7 @@ ${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
         item.innerHTML = `
           <div>
             <div class="lib-title">${doc.title || doc.fileName}</div>
-            <div class="lib-sub">進捗: p.${doc.lastPage} / ${doc.totalPages || "?"} ・ メモ ${doc.notes.length}件</div>
+            <div class="lib-sub">進捗: p.${toBook(doc.lastPage, doc)} / ${doc.totalPages ? toBook(doc.totalPages, doc) : "?"} ・ メモ ${doc.notes.length}件</div>
           </div>
           <button class="success" style="flex-shrink:0;">保存</button>
         `;
@@ -1692,7 +1814,56 @@ ${citeRef ? `- **引用キー**: \`${citeRef}\`\n` : ""}
 
     document.getElementById("prev-page").addEventListener("click", () => scrollToPage(currentPage - 1, true));
     document.getElementById("next-page").addEventListener("click", () => scrollToPage(currentPage + 1, true));
-    document.getElementById("page-num").addEventListener("change", e => scrollToPage(parseInt(e.target.value, 10), false));
+    document.getElementById("page-num").addEventListener("change", e => {
+      const v = parseInt(e.target.value, 10);
+      if (!Number.isFinite(v)) { e.target.value = toBook(currentPage); return; }
+      scrollToPage(toPdf(v), false);
+      e.target.value = toBook(currentPage);
+    });
+
+    // ページ補正（本のページ番号とPDFページ番号のズレ）
+    document.getElementById("meta-offset").addEventListener("input", e => {
+      if (!currentDocId || !state.docs[currentDocId]) return;
+      const v = parseInt(e.target.value, 10);
+      state.docs[currentDocId].pageOffset = Number.isFinite(v) ? v : 0;
+      state.docs[currentDocId].updatedAt = new Date().toISOString();
+      refreshPageDisplays();
+      persist(true);
+    });
+    document.getElementById("set-offset-btn").addEventListener("click", () => {
+      if (!currentDocId || !pdfDoc) { alert("先にPDFを開いてください。"); return; }
+      const ans = prompt(`いま見ているページ（PDF ${currentPage} ページ目）は、本の何ページですか？`, String(toBook(currentPage)));
+      if (ans === null) return;
+      const v = parseInt(ans, 10);
+      if (!Number.isFinite(v)) return;
+      const off = v - currentPage;
+      state.docs[currentDocId].pageOffset = off;
+      state.docs[currentDocId].updatedAt = new Date().toISOString();
+      document.getElementById("meta-offset").value = off;
+      refreshPageDisplays();
+      persist(true);
+    });
+    // 決めたページ（開始）を固定したまま、終了ページを1ページずつ繰る
+    function stepQuoteEnd(delta) {
+      if (!multiMode) return;
+      const maxPdf = pdfDoc ? pdfDoc.numPages : multiEnd + delta;
+      multiEnd = Math.min(Math.max(multiStart, multiEnd + delta), maxPdf);
+      updateComposerPages();
+      if (pdfDoc) scrollToPage(multiEnd, true);
+    }
+    document.getElementById("range-plus-btn").addEventListener("click", () => stepQuoteEnd(1));
+    document.getElementById("range-minus-btn").addEventListener("click", () => stepQuoteEnd(-1));
+    ["note-page-start", "note-page-end"].forEach(id =>
+      document.getElementById(id).addEventListener("input", () => {
+        composerManual = true;
+        if (multiMode) {
+          const a = parseInt(document.getElementById("note-page-start").value, 10);
+          const b = parseInt(document.getElementById("note-page-end").value, 10);
+          if (Number.isFinite(a)) multiStart = toPdf(a);
+          multiEnd = Number.isFinite(b) ? Math.max(multiStart, toPdf(b)) : multiStart;
+        }
+      }));
+    document.getElementById("multi-toggle-btn").addEventListener("click", () => setMultiMode(!multiMode));
 
     function applyZoom(newScale) {
       const keepPage = currentPage;
