@@ -1304,29 +1304,75 @@
       return +(availWidth / basePageSize.width).toFixed(2);
     }
 
-    async function loadPdfFile(file) {
-      if (!file || file.type !== "application/pdf") return;
-
-      if (serverAvailable) await syncWithLocalServer(true);
-
-      const docId = `${file.name}__${file.size}`;
-      currentDocId = docId;
-
-      if (!state.docs[docId]) {
-        state.docs[docId] = {
-          id: docId,
-          fileName: file.name,
-          title: file.name.replace(/\.pdf$/i, ""),
-          author: "",
-          citekey: "",
-          tags: "reading, literature",
-          lastPage: 1,
-          totalPages: 0,
-          updatedAt: new Date().toISOString(),
-          notes: []
-        };
+async function loadPdfFile(file) {
+      if (!file) return;
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+      if (!isPdf) {
+        alert(`PDFファイルを選択してください（選択された形式: ${file.type || "不明"}）`);
+        return;
       }
 
+      try {
+        if (serverAvailable) await syncWithLocalServer(true);
+
+        const docId = `${file.name}__${file.size}`;
+        currentDocId = docId;
+
+        if (!state.docs[docId]) {
+          state.docs[docId] = {
+            id: docId,
+            fileName: file.name,
+            title: file.name.replace(/\.pdf$/i, ""),
+            author: "",
+            citekey: "",
+            tags: "reading, literature",
+            lastPage: 1,
+            totalPages: 0,
+            updatedAt: new Date().toISOString(),
+            notes: []
+          };
+        }
+
+        const docData = state.docs[docId];
+        document.getElementById("meta-title").value = docData.title || "";
+        document.getElementById("meta-author").value = docData.author || "";
+        document.getElementById("meta-citekey").value = docData.citekey || "";
+        document.getElementById("meta-tags").value = docData.tags || "reading, literature";
+
+        // メモリ節約のため arrayBuffer ではなく ObjectURL 経由でストリーミング読み込み
+        const blobUrl = URL.createObjectURL(file);
+        const loadingTask = pdfjsLib.getDocument({
+          url: blobUrl,
+          cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
+          cMapPacked: true
+        });
+        pdfDoc = await loadingTask.promise;
+        docData.totalPages = pdfDoc.numPages;
+
+        const firstPage = await pdfDoc.getPage(1);
+        const vp1 = firstPage.getViewport({ scale: 1.0 });
+        basePageSize = { width: vp1.width, height: vp1.height };
+
+        document.getElementById("page-count").textContent = pdfDoc.numPages;
+        document.getElementById("drop-zone").style.display = "none";
+        document.getElementById("pages-container").style.display = "flex";
+
+        if (isMobileLayout()) {
+          switchMobileView("viewer");
+          scale = calcFitWidthScale();
+          document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
+        }
+
+        buildPageSlots();
+        const startPage = Math.min(Math.max(1, docData.lastPage || 1), pdfDoc.numPages);
+        scrollToPage(startPage, false);
+        renderNotes();
+        persist(true);
+      } catch (err) {
+        console.error(err);
+        alert(`PDFの読み込みに失敗しました:\n${err && err.message ? err.message : String(err)}`);
+      }
+    }
       const docData = state.docs[docId];
       document.getElementById("meta-title").value = docData.title || "";
       document.getElementById("meta-author").value = docData.author || "";
