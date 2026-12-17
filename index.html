@@ -864,7 +864,12 @@
         const noteMap = new Map();
         (cur.notes || []).forEach(n => noteMap.set(String(n.id), n));
         (inc.notes || []).forEach(n => noteMap.set(String(n.id), n));
-        base.notes = Array.from(noteMap.values()).sort((a, b) => (a.page - b.page) || (a.id - b.id));
+        // 削除済みの記録（ID）はどちら側のものも引き継ぎ、そのメモは復活させない
+        const deleted = { ...(cur.deletedNotes || {}), ...(inc.deletedNotes || {}) };
+        base.deletedNotes = deleted;
+        base.notes = Array.from(noteMap.values())
+          .filter(n => !deleted[String(n.id)])
+          .sort((a, b) => (a.page - b.page) || (a.id - b.id));
         merged[docId] = base;
       }
       return merged;
@@ -1651,7 +1656,8 @@
         mobileBadge.style.display = "none";
       }
 
-      notes.slice().sort((a, b) => a.page - b.page).forEach(n => {
+      // 画面では新しいメモを上に表示する
+      notes.slice().sort((a, b) => b.id - a.id).forEach(n => {
         const card = document.createElement("div");
         card.className = "note-card";
         card.innerHTML = `
@@ -1670,8 +1676,10 @@
           scrollToPage(n.page, true);
         });
         card.querySelector("[data-del]").addEventListener("click", () => {
-          state.docs[currentDocId].notes = state.docs[currentDocId].notes.filter(x => x.id !== n.id);
-          state.docs[currentDocId].updatedAt = new Date().toISOString();
+          const d = state.docs[currentDocId];
+          d.notes = d.notes.filter(x => x.id !== n.id);
+          d.deletedNotes = { ...(d.deletedNotes || {}), [String(n.id)]: new Date().toISOString() };
+          d.updatedAt = new Date().toISOString();
           renderNotes();
           persist(true);
         });
@@ -1711,7 +1719,8 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
 ## 読書メモ・引用
 
 `;
-      const sorted = (doc.notes || []).slice().sort((a, b) => a.page - b.page);
+      // 保存するMarkdownは記録した順（古い順）
+      const sorted = (doc.notes || []).slice().sort((a, b) => a.id - b.id);
       if (sorted.length === 0) {
         md += "_（メモはまだありません）_\n";
       } else {
