@@ -360,6 +360,12 @@
       margin-left: 5px;
     }
     .note-body { white-space: pre-wrap; word-break: break-word; }
+    .note-card.selected { border-color: var(--accent, #7c5cff); }
+    .note-card-actions { display: flex; align-items: center; gap: 6px; }
+    .note-card-actions button { padding: 3px 8px; font-size: 12px; min-height: 28px; }
+    .note-sel { width: 16px; height: 16px; margin-right: 6px; vertical-align: middle; cursor: pointer; }
+    .note-edit { display: flex; flex-direction: column; gap: 6px; }
+    .note-edit textarea { width: 100%; min-height: 110px; resize: vertical; line-height: 1.55; }
 
     /* Box & Status */
     .sync-box {
@@ -631,6 +637,20 @@
           <button class="success" id="quick-save-btn">⚡ Obsidian保存</button>
         </div>
 
+        <div class="composer-row" id="bulk-bar" style="font-size:12px; color:var(--muted);">
+          <label style="display:flex; align-items:center; gap:4px; cursor:pointer;">
+            <input type="checkbox" id="note-select-all" /> 全選択
+          </label>
+          <span id="bulk-count">0件選択</span>
+          <select id="bulk-type" style="margin-left:auto;">
+            <option value="メモ">📝 メモ</option>
+            <option value="引用">💬 引用</option>
+            <option value="要約">📌 要約</option>
+            <option value="論点・疑問">❓ 論点・疑問</option>
+          </select>
+          <button type="button" id="bulk-apply-btn" disabled>に変更</button>
+        </div>
+
         <div class="note-list" id="note-list"></div>
       </div>
 
@@ -760,6 +780,11 @@
     let selectedQuotePage = 1;
     let selectedQuotePageEnd = 1;
     let composerManual = false; // ユーザーがページ欄を手で編集したか
+    const NOTE_TYPES = ["メモ", "引用", "要約", "論点・疑問"];
+    const NOTE_TYPE_LABELS = { "メモ": "📝 メモ", "引用": "💬 引用", "要約": "📌 要約", "論点・疑問": "❓ 論点・疑問" };
+    const selectedNotes = new Set();
+    let editingNoteId = null;
+
     let multiMode = false;      // 複数ページ引用モード（開始ページ固定、終了ページはスクロールに追従）
     let multiStart = 1;
     let multiEnd = 1;
@@ -862,8 +887,13 @@
         const cur = merged[docId];
         const base = (inc.updatedAt || "") >= (cur.updatedAt || "") ? { ...inc } : { ...cur };
         const noteMap = new Map();
+        const stamp = n => n.editedAt || n.createdAt || "";
         (cur.notes || []).forEach(n => noteMap.set(String(n.id), n));
-        (inc.notes || []).forEach(n => noteMap.set(String(n.id), n));
+        // 同じIDは編集日時が新しい方を採用（編集が同期で巻き戻されないように）
+        (inc.notes || []).forEach(n => {
+          const ex = noteMap.get(String(n.id));
+          if (!ex || stamp(n) >= stamp(ex)) noteMap.set(String(n.id), n);
+        });
         // 削除済みの記録（ID）はどちら側のものも引き継ぎ、そのメモは復活させない
         const deleted = { ...(cur.deletedNotes || {}), ...(inc.deletedNotes || {}) };
         base.deletedNotes = deleted;
@@ -1657,20 +1687,72 @@
       }
 
       // 画面では新しいメモを上に表示する
+      const doc = state.docs[currentDocId];
+      const ids = new Set(notes.map(n => n.id));
+      selectedNotes.forEach(id => { if (!ids.has(id)) selectedNotes.delete(id); });
+      if (editingNoteId != null && !ids.has(editingNoteId)) editingNoteId = null;
+      updateBulkBar(notes.length);
+
       notes.slice().sort((a, b) => b.id - a.id).forEach(n => {
         const card = document.createElement("div");
-        card.className = "note-card";
+        card.className = "note-card" + (selectedNotes.has(n.id) ? " selected" : "");
+        const editing = editingNoteId === n.id;
         card.innerHTML = `
           <div class="note-card-header">
             <div>
-              <span class="page-badge" data-page="${n.page}">${formatPageRange(n.page, n.pageEnd, state.docs[currentDocId])}</span>
-              <span class="type-tag">${n.type}</span>
+              <input type="checkbox" class="note-sel" ${selectedNotes.has(n.id) ? "checked" : ""} title="選択" />
+              <span class="page-badge" data-page="${n.page}">${formatPageRange(n.page, n.pageEnd, doc)}</span>
+              <span class="type-tag">${escapeHtml(n.type)}</span>
             </div>
-            <button style="padding:3px 8px; font-size:12px; color:var(--danger); min-height:28px;" data-del="${n.id}">削除</button>
+            <div class="note-card-actions">
+              ${editing ? "" : `<button data-edit="${n.id}">編集</button>`}
+              <button style="color:var(--danger);" data-del="${n.id}">削除</button>
+            </div>
           </div>
           <div class="note-body"></div>
         `;
-        card.querySelector(".note-body").textContent = n.text;
+        const body = card.querySelector(".note-body");
+        if (editing) {
+          body.className = "note-edit";
+          body.innerHTML = `
+            <div class="composer-row">
+              <select class="e-type">${NOTE_TYPES.map(t => `<option value="${t}">${NOTE_TYPE_LABELS[t]}</option>`).join("")}</select>
+              <span style="font-size:12px; color:var(--muted);">p.
+                <input type="number" class="e-ps" style="width:64px;" value="${toBook(n.page, doc)}" />
+                –
+                <input type="number" class="e-pe" style="width:64px;" value="${toBook(n.pageEnd == null ? n.page : n.pageEnd, doc)}" />
+              </span>
+            </div>
+            <textarea class="e-text"></textarea>
+            <div class="composer-row">
+              <button class="primary e-save">保存</button>
+              <button class="e-cancel">キャンセル</button>
+            </div>`;
+          body.querySelector(".e-type").value = NOTE_TYPES.includes(n.type) ? n.type : "メモ";
+          const ta = body.querySelector(".e-text");
+          ta.value = n.text;
+          const save = () => saveNoteEdit(n.id, {
+            type: body.querySelector(".e-type").value,
+            text: ta.value.trim(),
+            ps: parseInt(body.querySelector(".e-ps").value, 10),
+            pe: parseInt(body.querySelector(".e-pe").value, 10)
+          });
+          body.querySelector(".e-save").addEventListener("click", save);
+          body.querySelector(".e-cancel").addEventListener("click", () => { editingNoteId = null; renderNotes(); });
+          ta.addEventListener("keydown", e => {
+            if ((e.shiftKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save(); }
+            if (e.key === "Escape") { editingNoteId = null; renderNotes(); }
+          });
+          setTimeout(() => ta.focus(), 0);
+        } else {
+          body.textContent = n.text;
+          card.querySelector("[data-edit]").addEventListener("click", () => { editingNoteId = n.id; renderNotes(); });
+        }
+        card.querySelector(".note-sel").addEventListener("change", e => {
+          if (e.target.checked) selectedNotes.add(n.id); else selectedNotes.delete(n.id);
+          card.classList.toggle("selected", e.target.checked);
+          updateBulkBar(notes.length);
+        });
         card.querySelector(".page-badge").addEventListener("click", () => {
           if (isMobileLayout()) switchMobileView("viewer");
           scrollToPage(n.page, true);
@@ -1680,12 +1762,72 @@
           d.notes = d.notes.filter(x => x.id !== n.id);
           d.deletedNotes = { ...(d.deletedNotes || {}), [String(n.id)]: new Date().toISOString() };
           d.updatedAt = new Date().toISOString();
+          selectedNotes.delete(n.id);
+          if (editingNoteId === n.id) editingNoteId = null;
           renderNotes();
           persist(true);
         });
         list.appendChild(card);
       });
     }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function updateBulkBar(total) {
+      const n = selectedNotes.size;
+      document.getElementById("bulk-count").textContent = `${n}件選択`;
+      document.getElementById("bulk-apply-btn").disabled = n === 0;
+      const all = document.getElementById("note-select-all");
+      all.checked = total > 0 && n === total;
+      all.indeterminate = n > 0 && n < total;
+      all.disabled = total === 0;
+    }
+
+    function saveNoteEdit(id, v) {
+      const d = state.docs[currentDocId];
+      const n = d && d.notes.find(x => x.id === id);
+      if (!n) return;
+      if (!v.text) { alert("本文が空です。不要なら「削除」を使ってください。"); return; }
+      let pStart = Number.isFinite(v.ps) ? toPdf(v.ps) : n.page;
+      let pEnd = Number.isFinite(v.pe) ? toPdf(v.pe) : pStart;
+      if (pEnd < pStart) [pStart, pEnd] = [pEnd, pStart];
+      const max = pdfDoc ? pdfDoc.numPages : Infinity;
+      pStart = Math.min(Math.max(1, pStart), max);
+      pEnd = Math.min(Math.max(pStart, pEnd), max);
+      n.type = v.type;
+      n.text = v.text;
+      n.page = pStart;
+      n.pageEnd = pEnd;
+      n.editedAt = new Date().toISOString();
+      d.updatedAt = n.editedAt;
+      editingNoteId = null;
+      renderNotes();
+      persist(true);
+    }
+
+    document.getElementById("note-select-all").addEventListener("change", e => {
+      const d = currentDocId && state.docs[currentDocId];
+      if (!d) return;
+      selectedNotes.clear();
+      if (e.target.checked) d.notes.forEach(n => selectedNotes.add(n.id));
+      renderNotes();
+    });
+
+    document.getElementById("bulk-apply-btn").addEventListener("click", () => {
+      const d = currentDocId && state.docs[currentDocId];
+      if (!d || selectedNotes.size === 0) return;
+      const type = document.getElementById("bulk-type").value;
+      const now = new Date().toISOString();
+      d.notes.forEach(n => {
+        if (selectedNotes.has(n.id) && n.type !== type) { n.type = type; n.editedAt = now; }
+      });
+      d.updatedAt = now;
+      selectedNotes.clear();
+      renderNotes();
+      persist(true);
+    });
 
     function buildMarkdown(doc) {
       if (!doc) return "";
