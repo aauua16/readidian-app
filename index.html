@@ -892,9 +892,10 @@
     function mergeDoc(cur, inc) {
       const cp = cur.purgedAt || "", ip = inc.purgedAt || "";
       const purgedAt = cp > ip ? cp : ip;
-      // 「すべて削除」をまだ知らない側の情報は捨てる（削除後に書いたメモだけは残す）
+      // 「すべて削除」より前に書いたメモは、どちら側にあっても捨てる（古いサーバーが残していても戻さない）
+      // 削除をまだ知らない側は、タイトルなどの情報も使わない
       const stale = d => (d.purgedAt || "") < purgedAt;
-      const notesOf = d => (d.notes || []).filter(n => !stale(d) || (n.createdAt || "") > purgedAt);
+      const notesOf = d => (d.notes || []).filter(n => !purgedAt || (n.createdAt || "") > purgedAt);
       let base = stale(cur) ? inc : stale(inc) ? cur : (inc.updatedAt || "") >= (cur.updatedAt || "") ? inc : cur;
 
       const noteMap = new Map();
