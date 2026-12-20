@@ -884,28 +884,96 @@
           merged[docId] = inc;
           continue;
         }
-        const cur = merged[docId];
-        const base = (inc.updatedAt || "") >= (cur.updatedAt || "") ? { ...inc } : { ...cur };
-        const noteMap = new Map();
-        const stamp = n => n.editedAt || n.createdAt || "";
-        (cur.notes || []).forEach(n => noteMap.set(String(n.id), n));
-        // 同じIDは編集日時が新しい方を採用（編集が同期で巻き戻されないように）
-        (inc.notes || []).forEach(n => {
-          const ex = noteMap.get(String(n.id));
-          if (!ex || stamp(n) >= stamp(ex)) noteMap.set(String(n.id), n);
-        });
-        // 削除済みの記録（ID）はどちら側のものも引き継ぎ、そのメモは復活させない
-        const deleted = { ...(cur.deletedNotes || {}), ...(inc.deletedNotes || {}) };
-        base.deletedNotes = deleted;
-        base.notes = Array.from(noteMap.values())
-          .filter(n => !deleted[String(n.id)])
-          .sort((a, b) => (a.page - b.page) || (a.id - b.id));
-        merged[docId] = base;
+        merged[docId] = mergeDoc(merged[docId], inc);
       }
       return merged;
     }
 
+    function mergeDoc(cur, inc) {
+      const cp = cur.purgedAt || "", ip = inc.purgedAt || "";
+      const purgedAt = cp > ip ? cp : ip;
+      // 「すべて削除」をまだ知らない側の情報は捨てる（削除後に書いたメモだけは残す）
+      const stale = d => (d.purgedAt || "") < purgedAt;
+      const notesOf = d => (d.notes || []).filter(n => !stale(d) || (n.createdAt || "") > purgedAt);
+      let base = stale(cur) ? inc : stale(inc) ? cur : (inc.updatedAt || "") >= (cur.updatedAt || "") ? inc : cur;
+
+      const noteMap = new Map();
+      const stamp = n => n.editedAt || n.createdAt || "";
+      notesOf(cur).forEach(n => noteMap.set(String(n.id), n));
+      // 同じIDは編集日時が新しい方を採用（編集が同期で巻き戻されないように）
+      notesOf(inc).forEach(n => {
+        const ex = noteMap.get(String(n.id));
+        if (!ex || stamp(n) >= stamp(ex)) noteMap.set(String(n.id), n);
+      });
+      // 削除済みの記録（ID）はどちら側のものも引き継ぎ、そのメモは復活させない
+      const deleted = { ...(cur.deletedNotes || {}), ...(inc.deletedNotes || {}) };
+      const notes = Array.from(noteMap.values())
+        .filter(n => !deleted[String(n.id)])
+        .sort((a, b) => (a.page - b.page) || (a.id - b.id));
+
+      if (base.deleted) {
+        if (notes.length === 0) return tombstone(base.id, purgedAt);
+        base = base === cur ? inc : cur;
+      }
+      const result = { ...base, notes, deletedNotes: deleted };
+      if (purgedAt) result.purgedAt = purgedAt;
+      return result;
+    }
+
+    // 削除した文献は「削除した」という印だけを残す（他の端末の同期で復活させないため）
+    function tombstone(id, purgedAt) {
+      return { id, deleted: true, purgedAt, updatedAt: purgedAt, notes: [] };
+    }
+
+    // 開いている文献が削除されていたら閉じる
+    function closeIfPurged() {
+      if (currentDocId && state.docs[currentDocId] && state.docs[currentDocId].deleted) closePdf();
+    }
+
+    function closePdf() {
+      clearTimeout(scrollSaveTimer);
+      if (renderObserver) renderObserver.disconnect();
+      for (const p of Array.from(renderedPages)) unloadPageSlot(p);
+      if (pdfDoc) pdfDoc.destroy().catch(() => {});
+      if (currentBlobUrl) URL.revokeObjectURL(currentBlobUrl);
+      pdfDoc = null;
+      currentBlobUrl = null;
+      currentDocId = null;
+      currentPage = 1;
+      pageSlots = [];
+      selectedNotes.clear();
+      editingNoteId = null;
+      composerManual = false;
+      selectedQuoteText = "";
+      setMultiMode(false);
+
+      const pages = document.getElementById("pages-container");
+      pages.innerHTML = "";
+      pages.style.display = "none";
+      document.getElementById("drop-zone").style.display = "";
+      document.getElementById("quote-float-bar").classList.remove("visible");
+      ["meta-title", "meta-author", "meta-citekey", "meta-path", "note-input", "note-page-start"]
+        .forEach(id => (document.getElementById(id).value = ""));
+      document.getElementById("meta-tags").value = "reading, literature";
+      document.getElementById("meta-offset").value = 0;
+      document.getElementById("page-num").value = 1;
+      document.getElementById("page-count").textContent = "0";
+      renderNotes();
+      updatePreview();
+    }
+
+    function purgeDoc(docId) {
+      const doc = state.docs[docId];
+      if (!doc) return;
+      const ok = confirm(`「${doc.title || doc.fileName}」の情報をすべて削除します。\nメモ・引用 ${doc.notes.length}件、読書の進捗、タイトル・著者などの入力内容が消え、元に戻せません。\n（PDFファイル本体と、保存済みのObsidianのノートは残ります）`);
+      if (!ok) return;
+      state.docs[docId] = tombstone(docId, new Date().toISOString());
+      closeIfPurged();
+      persist(true);
+    }
+
     function persist(pushToRemote = true) {
+      closeIfPurged();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.docs));
       renderLibrary();
       updatePreview();
@@ -932,6 +1000,7 @@
           if (data.ok && data.docs) {
             state.docs = mergeDocs(state.docs, data.docs);
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state.docs));
+            closeIfPurged();
             renderLibrary();
             updatePreview();
             if (currentDocId && state.docs[currentDocId]) {
@@ -1549,7 +1618,8 @@
         const docId = `${file.name}__${file.size}`;
         currentDocId = docId;
 
-        if (!state.docs[docId]) {
+        const prev = state.docs[docId];
+        if (!prev || prev.deleted) {
           state.docs[docId] = {
             id: docId,
             fileName: file.name,
@@ -1562,6 +1632,8 @@
             updatedAt: new Date().toISOString(),
             notes: []
           };
+          // 一度削除した文献を開き直す場合は、削除の印を引き継ぐ（古い情報が戻らないように）
+          if (prev) state.docs[docId].purgedAt = prev.purgedAt;
         }
 
         const docData = state.docs[docId];
@@ -1967,7 +2039,7 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
     function renderLibrary() {
       const container = document.getElementById("library-list");
       container.innerHTML = "";
-      const entries = Object.values(state.docs).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+      const entries = Object.values(state.docs).filter(d => !d.deleted).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
       if (entries.length === 0) {
         container.innerHTML = `<div style="font-size:12px; color:var(--muted);">まだ履歴がありません。</div>`;
         return;
@@ -1980,9 +2052,13 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
             <div class="lib-title">${doc.title || doc.fileName}</div>
             <div class="lib-sub">進捗: p.${toBook(doc.lastPage, doc)} / ${doc.totalPages ? toBook(doc.totalPages, doc) : "?"} ・ メモ ${doc.notes.length}件</div>
           </div>
-          <button class="success" style="flex-shrink:0;">保存</button>
+          <div style="display:flex; gap:6px; flex-shrink:0;">
+            <button class="success lib-save">保存</button>
+            <button class="lib-del" style="color:var(--danger);" title="この文献の情報をすべて削除">削除</button>
+          </div>
         `;
-        item.querySelector("button").addEventListener("click", () => saveDirectlyToObsidian(doc.id));
+        item.querySelector(".lib-save").addEventListener("click", () => saveDirectlyToObsidian(doc.id));
+        item.querySelector(".lib-del").addEventListener("click", () => purgeDoc(doc.id));
         container.appendChild(item);
       });
     }
