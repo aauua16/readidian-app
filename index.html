@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Readidian — PDF Reader & Obsidian Note Exporter</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="data:image/png;base64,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" />
+  <link rel="apple-touch-icon" href="data:image/png;base64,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" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf_viewer.min.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
@@ -798,11 +800,10 @@
       return pdfPage + (d && Number.isFinite(d.pageOffset) ? d.pageOffset : 0);
     }
     function toPdf(bookPage) { return bookPage - getOffset(); }
-    function formatPageRange(start, end, doc, long) {
+    function formatPageRange(start, end, doc) {
       const a = toBook(start, doc);
       const b = toBook(end == null ? start : end, doc);
-      const pp = long ? "pp." : "pp.";
-      return b > a ? `${pp}${a}–${b}` : `p.${a}`;
+      return b > a ? `pp.${a}–${b}` : `p.${a}`;
     }
     function updateComposerPages() {
       const sEl = document.getElementById("note-page-start");
@@ -845,9 +846,30 @@
       updatePreview();
     }
 
+    // 項目ごとの更新日時（fieldUpdatedAt）で比べる項目。server.py の META_FIELDS と揃えること
+    const META_FIELDS = ["title", "author", "citekey", "tags", "sourcePath", "pageOffset", "lastPage"];
+    // 旧形式の残り。いまの項目（title など）がある文献からは取り除く
+    const LEGACY_FIELDS = ["fileSize", "currentPage", "lastRead", "metadata"];
+
     const state = {
-      docs: JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
+      docs: mergeDocs(JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"), {})
     };
+
+    // 値と一緒に、その項目を変えた日時を記録する
+    function touchField(doc, field, value) {
+      const ts = new Date().toISOString();
+      doc[field] = value;
+      doc.fieldUpdatedAt = { ...(doc.fieldUpdatedAt || {}), [field]: ts };
+      doc.updatedAt = ts;
+    }
+
+    // 欠けている id を補い、旧形式の残りを取り除く
+    function normalizeDoc(docId, doc) {
+      if (doc.id && !("title" in doc && LEGACY_FIELDS.some(k => k in doc))) return doc;
+      const d = { ...doc, id: doc.id || docId };
+      if ("title" in d) LEGACY_FIELDS.forEach(k => delete d[k]);
+      return d;
+    }
 
     function isMobileLayout() {
       return window.innerWidth <= 820 || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
@@ -878,8 +900,10 @@
     }
 
     function mergeDocs(localDocs, incomingDocs) {
-      const merged = { ...(localDocs || {}) };
-      for (const [docId, inc] of Object.entries(incomingDocs || {})) {
+      const merged = {};
+      for (const [docId, d] of Object.entries(localDocs || {})) merged[docId] = normalizeDoc(docId, d);
+      for (const [docId, rawInc] of Object.entries(incomingDocs || {})) {
+        const inc = normalizeDoc(docId, rawInc);
         if (!merged[docId]) {
           merged[docId] = inc;
           continue;
@@ -896,7 +920,26 @@
       // 削除をまだ知らない側は、タイトルなどの情報も使わない
       const stale = d => (d.purgedAt || "") < purgedAt;
       const notesOf = d => (d.notes || []).filter(n => !purgedAt || (n.createdAt || "") > purgedAt);
-      let base = stale(cur) ? inc : stale(inc) ? cur : (inc.updatedAt || "") >= (cur.updatedAt || "") ? inc : cur;
+      const useInc = stale(cur) || (!stale(inc) && (inc.updatedAt || "") >= (cur.updatedAt || ""));
+      let base = useInc ? inc : cur;
+      const other = useInc ? cur : inc;
+
+      // タイトルや進捗などは、項目ごとの更新日時が新しい方を採用（別々の端末での変更を両方残す）
+      // 日時の記録がない項目は「いつ変えたか不明」なので、記録がある側を優先する
+      if (!stale(other) && !base.deleted && !other.deleted) {
+        base = { ...base };
+        const times = { ...(base.fieldUpdatedAt || {}) };
+        const otherTimes = other.fieldUpdatedAt || {};
+        for (const field of META_FIELDS) {
+          if (!(field in other)) continue;
+          const otherTs = otherTimes[field] || "";
+          if (!(field in base) || otherTs > (times[field] || "")) {
+            base[field] = other[field];
+            if (otherTs) times[field] = otherTs;
+          }
+        }
+        if (Object.keys(times).length > 0) base.fieldUpdatedAt = times;
+      }
 
       const noteMap = new Map();
       const stamp = n => n.editedAt || n.createdAt || "";
@@ -914,7 +957,7 @@
 
       if (base.deleted) {
         if (notes.length === 0) return tombstone(base.id, purgedAt);
-        base = base === cur ? inc : cur;
+        base = other;
       }
       const result = { ...base, notes, deletedNotes: deleted };
       if (purgedAt) result.purgedAt = purgedAt;
@@ -1257,8 +1300,7 @@
       if (shouldPersist && currentDocId && state.docs[currentDocId]) {
         clearTimeout(scrollSaveTimer);
         scrollSaveTimer = setTimeout(() => {
-          state.docs[currentDocId].lastPage = currentPage;
-          state.docs[currentDocId].updatedAt = new Date().toISOString();
+          touchField(state.docs[currentDocId], "lastPage", currentPage);
           persist(true);
         }, 300);
       }
@@ -1680,7 +1722,8 @@
           // 最初にページ数を決める（以後は通常どおりスクロールでページが変わる）
           const ans = prompt(`最初にページ番号を合わせます。\nいま表示中のページ（PDF ${currentPage} ページ目）は、本の何ページですか？\n（キャンセルならPDFのページ番号のまま）`, String(currentPage));
           const v = ans === null ? NaN : parseInt(ans, 10);
-          docData.pageOffset = Number.isFinite(v) ? v - currentPage : 0;
+          if (Number.isFinite(v)) touchField(docData, "pageOffset", v - currentPage);
+          else docData.pageOffset = 0;
           document.getElementById("meta-offset").value = docData.pageOffset;
         }
         refreshPageDisplays();
@@ -1691,16 +1734,18 @@
       }
     }
 
-    ["meta-title", "meta-author", "meta-citekey", "meta-tags", "meta-path"].forEach(id => {
-      document.getElementById(id).addEventListener("input", () => {
+    const META_INPUTS = {
+      "meta-title": "title",
+      "meta-author": "author",
+      "meta-citekey": "citekey",
+      "meta-tags": "tags",
+      "meta-path": "sourcePath"
+    };
+    Object.entries(META_INPUTS).forEach(([id, field]) => {
+      document.getElementById(id).addEventListener("input", e => {
         if (!currentDocId || !state.docs[currentDocId]) return;
-        const d = state.docs[currentDocId];
-        d.title = document.getElementById("meta-title").value;
-        d.author = document.getElementById("meta-author").value;
-        d.citekey = document.getElementById("meta-citekey").value;
-        d.tags = document.getElementById("meta-tags").value;
-        d.sourcePath = document.getElementById("meta-path").value.trim();
-        d.updatedAt = new Date().toISOString();
+        const v = e.target.value;
+        touchField(state.docs[currentDocId], field, field === "sourcePath" ? v.trim() : v);
         persist(true);
       });
     });
@@ -2050,7 +2095,7 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
         item.className = "lib-item";
         item.innerHTML = `
           <div>
-            <div class="lib-title">${doc.title || doc.fileName}</div>
+            <div class="lib-title">${escapeHtml(doc.title || doc.fileName)}</div>
             <div class="lib-sub">進捗: p.${toBook(doc.lastPage, doc)} / ${doc.totalPages ? toBook(doc.totalPages, doc) : "?"} ・ メモ ${doc.notes.length}件</div>
           </div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
@@ -2077,8 +2122,7 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
     document.getElementById("meta-offset").addEventListener("input", e => {
       if (!currentDocId || !state.docs[currentDocId]) return;
       const v = parseInt(e.target.value, 10);
-      state.docs[currentDocId].pageOffset = Number.isFinite(v) ? v : 0;
-      state.docs[currentDocId].updatedAt = new Date().toISOString();
+      touchField(state.docs[currentDocId], "pageOffset", Number.isFinite(v) ? v : 0);
       refreshPageDisplays();
       persist(true);
     });
@@ -2089,8 +2133,7 @@ ${doc.sourcePath ? `- **PDFの場所**: \`${doc.sourcePath}\`\n` : ""}${citeRef 
       const v = parseInt(ans, 10);
       if (!Number.isFinite(v)) return;
       const off = v - currentPage;
-      state.docs[currentDocId].pageOffset = off;
-      state.docs[currentDocId].updatedAt = new Date().toISOString();
+      touchField(state.docs[currentDocId], "pageOffset", off);
       document.getElementById("meta-offset").value = off;
       refreshPageDisplays();
       persist(true);

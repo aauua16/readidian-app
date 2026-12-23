@@ -4,3 +4,4 @@ __pycache__/
 *.bat
 *.vbs
 *.py
+*.tmp
