@@ -1690,7 +1690,9 @@
         currentBlobUrl = URL.createObjectURL(file);
         const loadingTask = pdfjsLib.getDocument({
           url: currentBlobUrl,
-          cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
+          // cdnjs には cmaps と standard_fonts が無く、日本語が表示されないPDFが出るため jsDelivr から読む
+          cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/cmaps/",
+          standardFontDataUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/standard_fonts/",
           cMapPacked: true,
           disableAutoFetch: isMobileLayout(),
           disableStream: false
@@ -1718,14 +1720,6 @@
         scrollToPage(startPage, false);
         composerManual = false;
         setMultiMode(false);
-        if (!Number.isFinite(docData.pageOffset)) {
-          // 最初にページ数を決める（以後は通常どおりスクロールでページが変わる）
-          const ans = prompt(`最初にページ番号を合わせます。\nいま表示中のページ（PDF ${currentPage} ページ目）は、本の何ページですか？\n（キャンセルならPDFのページ番号のまま）`, String(currentPage));
-          const v = ans === null ? NaN : parseInt(ans, 10);
-          if (Number.isFinite(v)) touchField(docData, "pageOffset", v - currentPage);
-          else docData.pageOffset = 0;
-          document.getElementById("meta-offset").value = docData.pageOffset;
-        }
         refreshPageDisplays();
         persist(true);
       } catch (err) {
